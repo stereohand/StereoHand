@@ -1,0 +1,102 @@
+# StereoHand
+
+StereoHand reconstructs hand motion and metric camera motion from synchronized, calibrated stereo video. A shared Pi3 decode supplies Mask/MANO features, dense matching descriptors, pointmaps and camera initialization. SLAM v1 combines local tracking BA, a global keyframe graph and verified loop closures. The final trajectory places every hand mesh in one world coordinate system.
+
+```mermaid
+flowchart LR
+    A[Calibrated stereo video] --> B[3 historical + 13 new stereo timestamps]
+    B --> P[Shared Pi3: 2N images]
+    B --> F[Fast FoundationStereo]
+    P --> H[Separate trained Mask and MANO branches]
+    F --> H
+    P --> M[Dense matching and geometric initialization]
+    F --> M
+    M --> L[Local rig BA]
+    L --> G[Keyframe graph and global BA]
+    P --> C[SALAD retrieval and two-eye PnP verification]
+    C --> G
+    H --> O[Camera-space MANO]
+    O --> W[World-space hands]
+    G --> W
+    O --> R[Optional hand refinement]
+    R --> W
+```
+
+## Install
+
+Use Python 3.10+ on Linux with an NVIDIA GPU. Install a CUDA-compatible PyTorch and torchvision, then:
+
+```bash
+git clone https://github.com/cskrren/StereoHand.git
+cd StereoHand
+pip install numpy==1.26.4
+pip install --no-build-isolation chumpy==0.70
+pip install -e '.[test]'
+python -m unittest discover -s tests -v
+```
+
+Validated runtime: Python 3.11, PyTorch 2.6.0, torchvision 0.21.0, NumPy 1.26.4, OpenCV 4.11.0 and Triton 3.2.0.
+
+Dense matching and mask-guided refinement use Triton, included with Linux CUDA PyTorch. The model runtime also uses the source trees and assets listed in [ASSETS.md](docs/ASSETS.md). Prepared object-storage datasets require `pip install -e '.[cloud]'`; local image sequences do not.
+
+## Reconstruct hands and camera motion
+
+Edit `configs/reconstruct.json` and set the asset root. The example selects the Pi3 Mask 300k and MANO 180k snapshots with the Pi3 matching checkpoint (`pi32`). It preserves the hand backbone's register token and checks compatibility with the matching backbone when loading.
+
+```bash
+export STEREOHAND_ASSETS=/path/to/assets
+stereohand-reconstruct \
+  --config configs/reconstruct.json \
+  --output outputs/my_sequence \
+  --render
+```
+
+Use a fresh output directory. `python -m stereohand.cli` is equivalent to the installed command.
+
+Supply a sequence JSON following [sequence.example.json](configs/sequence.example.json): synchronized RGB image paths, timestamps, left/right intrinsics and `T_right_from_left`. The transform maps left-camera coordinates to right-camera coordinates; translations are in meters. Calibration can be shared or overridden per frame. Images must already match the trained 378×518 geometry, with intrinsics adjusted by the same resize/crop. An optional right-eye support mask marks valid pixels after image warping.
+
+Set `mano_left_basis` explicitly: `B` for the EgoPro/EgoStandard/GenHumanEgo preparation used here, or the convention of your own assets/data. Right and left hand slots are always ordered `[right, left]`.
+
+The default window contains three historical keyframes plus thirteen new stereo timestamps, at most 32 images in one joint Pi3 decode. Local BA uses the latest reference and new frames; extra history contributes inference context and global constraints. Loop verification uses an additional joint decode for the retrieved candidates. `loop: false` disables loop retrieval while retaining the keyframe graph and global BA.
+
+## Outputs
+
+| File | Contents |
+|---|---|
+| `hands_camera.npz` | MANO joints, vertices, rotations, shape, wrist translation, predicted masks and valid flags in the left image camera |
+| `hands_world.npz` | The same hand geometry transformed by the final globally optimized camera trajectory |
+| `trajectory.npz`, `estimated.tum` | Metric camera-to-world poses and timestamps |
+| `keyframes.json`, `windows.jsonl`, `global.jsonl` | Keyframe selection and local/global optimization receipts |
+| `protocol.json`, `SUCCESS.json` | Effective settings and completed-run statistics |
+| `preview/index.html`, `preview/overlay.mp4` | Calibrated stereo mesh overlays, when `--render` is enabled |
+
+The first left camera anchors the world frame. Hands are exported from their first inference window; later camera BA updates are applied to **all** saved hands at final export. Validity requires both a valid crop and predicted mask presence. The SLAM factors use background motion filtering; hand-mask rejection in BA remains disabled in v1. There is no Gaussian-splatting mapper.
+
+## Optional hand refinement
+
+The [InfiniHand](https://github.com/infinihand/InfiniHand) refinement consists of fixed per-hand shape β, mask-guided joint-LSP depth, and SG5 translation/rotation smoothing. The adapter preserves StereoHand's MANO basis and crop-camera convention. It uses predicted masks and joints, while keeping the camera trajectory fixed.
+
+```bash
+python -m stereohand.refinement.cli \
+  --config configs/reconstruct.json \
+  --prediction outputs/my_sequence \
+  --output outputs/my_sequence_refined \
+  --lambda-fp 0.5
+```
+
+Add `--ablation` to export raw, β-only, LSP-only, SG5-only, β+LSP and the complete combination. These operations use the whole clip; they are offline. See [POSTPROCESS.md](docs/POSTPROCESS.md) and the [quantitative/visual comparison helper](docs/EVALUATION.md).
+
+## Validation
+
+The complete 150-frame EgoPro regression reproduces SLAM v1 at 1.7229 cm Sim(3) ATE and 1.8089 cm SE(3) ATE. The online motion-mask mode scores 1.7219 / 1.8018 cm on the same scene. See [validation settings and receipts](docs/VALIDATION.md).
+
+## Implementation
+
+- `stereohand/model.py`, `backbones.py`, `fusion.py`: stereo feature fusion and trained hand branches.
+- `stereohand/reconstruction.py`: the unified reconstruction loop.
+- `stereohand/slam/`: dense matching, rig BA, keyframe graph and loop closure.
+- `stereohand/hand_results.py`: final-trajectory MANO export.
+- `stereohand/refinement/`: optional offline hand refinement.
+- `vendor/infinihand/`: hand-model and training components used by StereoHand.
+
+Training remains available through `python -m stereohand.train --help`; the unified reconstruction entry point is independent of a training run. Source attribution is listed in [NOTICE.md](NOTICE.md).
