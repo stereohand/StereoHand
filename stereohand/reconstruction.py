@@ -1,0 +1,188 @@
+"""Joint StereoHand and SLAM-v1 reconstruction; one tracking decode per window."""
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import time
+import numpy as np
+import torch
+from scipy.spatial.transform import Rotation
+from .hand_results import HandResults,MotionScores
+from .slam.shared_heads import SharedHeads
+from .slam.factors import build_factors
+from .slam.settings import BASE,base_keep,gate_key
+from .slam.dense_rig import Factor,solve
+from .slam.pose_store import PoseStore,commit_or_fallback
+from .slam.history_graph import KeyframeGraph,select_history
+from .slam.loop import LoopClosure,optimize_with_loops
+
+
+def reconstruct(sequence,config,output,model=None):
+    a=SimpleNamespace(n_his=config.get('n_his',3),n_new=config.get('n_new',13),
+                      keyframe_threshold=config.get('keyframe_threshold',.333),
+                      loop=config.get('loop',True))
+    a.N=a.n_new;select_history([0],a.n_his,a.n_new)
+    if a.loop and a.n_his<2:raise ValueError('Loop closure requires a global keyframe graph')
+    c=config['model'];out=Path(output).resolve();out.mkdir(parents=True,exist_ok=False)
+    protocol={'version':'stereohand-slam-v1','sequence':sequence.provenance,
+              'N_his':a.n_his,'N_new':a.n_new,'loop':a.loop,'global_BA':a.n_his>1,
+              'motion':'frozen-v1-cache' if config.get('motion_cache') else 'online-projected-feature-mask',
+              'hand_mask_in_BA':False,'hand_valid':'geometry_crop_valid AND mask presence > .9',
+              'world_frame':'first left camera; metric stereo calibration; no GT alignment',
+              'mano_export':'first inference per timestamp, recomposed with final globally optimized trajectory',
+              'config':config}
+    (out/'protocol.json').write_text(json.dumps(protocol,indent=2))
+    keys={0}
+    assert 0<a.keyframe_threshold<1
+    from .slam.history_keyframes import OnlineKeyframes
+    selector=OnlineKeyframes(c,a.keyframe_threshold)
+    frozen=torch.load(config['motion_cache'],map_location='cpu',weights_only=True) if config.get('motion_cache') else None
+    maps=MotionScores(selector.masks,frozen)
+    spec=dict(BASE,hand=False)
+    torch.set_num_threads(4);torch.manual_seed(123);np.random.seed(123);torch.backends.cuda.matmul.allow_tf32=False
+    canonical={};store=PoseStore();store.add_root(0);scales_saved={};wi=0;next_frame=1;ref=0;receipts=[]
+    graph=KeyframeGraph();global_rows=[];loop=None;hands=HandResults()
+    start=time.monotonic();total_infer=total_build=total_ba=0.;torch.cuda.reset_peak_memory_stats()
+    def move(x):
+        if torch.is_tensor(x):return x.cuda()
+        if isinstance(x,dict):return {k:move(v) for k,v in x.items()}
+        return x
+    while next_frame<len(sequence):
+        history=select_history(sorted(keys),a.n_his,a.n_new);nh=len(history)
+        ids=history+list(range(next_frame,min(next_frame+a.N,len(sequence))));n=len(ids);selected=set()
+        if model is None:
+            model=SharedHeads(c);model.pi3.model.conf_head.float()
+        if a.loop and loop is None:
+            loop=LoopClosure(config['salad_checkpoint'],c,sequence,graph,canonical,maps,spec,out)
+        data=sequence.batch(ids)
+        ims=data['images'][0].permute(0,2,3,1).numpy()
+        torch.cuda.synchronize();tic=time.monotonic()
+        with torch.no_grad():pred=model.infer(move(data))
+        torch.cuda.synchronize();total_infer+=time.monotonic()-tic
+        hands.add(ids,pred)
+        h,w=pred['image_hw']
+        if frozen is not None and tuple(frozen.shape)!=(len(sequence),2,h*w):
+            raise ValueError('Frozen motion cache must be [frames,2,H*W]')
+        pairs={}
+        def pair(i,j):
+            for s,t in ((2*i,2*j),(2*i+1,2*j+1),(2*j,2*i),(2*j+1,2*i+1)):pairs[s,t]={'source':s,'target':t}
+        for i in range(n):
+            for s,t in ((2*i,2*i+1),(2*i+1,2*i)):pairs[s,t]={'source':s,'target':t}
+        for i in range(n-1):pair(i,i+1)
+        # Candidate factors are evaluated for selection, not all passed to BA.
+        for i in range(n):
+            for j in range(i+1,n):pair(i,j)
+        stub={'frame_indices':ids,'source_frame_ids':data['source_frame_ids'][0].tolist(), 'new_keyframes':sorted(selected),'decisions':[], 'factors':list(pairs.values())}
+        tic=time.monotonic()
+        # V1 does not add a confidence weight to BA observations.
+        C=torch.ones((n,2,h,w),device='cuda')
+        with torch.no_grad():batch=build_factors(stub,pred,C,data['right_support'][0,:,0],canonical)
+        decisions=selector.decide(ids,pred,data,batch,spec,nh=nh)
+        selected={d['frame'] for d in decisions if d['is_keyframe']};keys.update(selected)
+        # Global matching uses full inference IDs; local BA keeps only ref+new.
+        full_ids=ids[:];local_indices=[0]+list(range(nh,n));local_index={v:i for i,v in enumerate(local_indices)}
+        by={(f['source'],f['target']):f for f in batch['factors']}
+        global_factors=[]
+        if a.n_his>1:
+            eligible=set(history)|selected
+            for item in batch['factors']:
+                ss,tt=item['source'],item['target']
+                if full_ids[ss//2] not in eligible or full_ids[tt//2] not in eligible:continue
+                raw=item['data'];uv=raw[:,3:5].long();ti=uv[:,1]*w+uv[:,0]
+                keep=base_keep(item['flags'],spec)&item['stereo_gates'][gate_key(spec)]
+                keep &= ~(maps[full_ids[ss//2],ss%2,item['source_index']]<.6)&~(maps[full_ids[tt//2],tt%2,ti]<.6)
+                global_factors.append(Factor(ss,tt,raw[keep].cuda()))
+        pairs={}
+        for i in local_indices:
+            for st in ((2*i,2*i+1),(2*i+1,2*i)):pairs[st]=None
+        for i,j in zip(local_indices[:-1],local_indices[1:]):pair(i,j)
+        r=0
+        for j in local_indices[1:]:
+            pair(r,j)
+            if ids[j] in selected:r=j
+        items=[]
+        for st in pairs:
+            item=dict(by[st]);item['source']=2*local_index[st[0]//2]+st[0]%2
+            item['target']=2*local_index[st[1]//2]+st[1]%2;items.append(item)
+        eye_indices=[2*i+e for i in local_indices for e in (0,1)]
+        batch=dict(batch,factors=items,K=batch['K'][eye_indices],E=batch['E'][eye_indices],pred_poses=batch['pred_poses'][local_indices])
+        ids=[full_ids[i] for i in local_indices];n=len(ids)
+        for d in decisions:
+            d['local_index']=local_index[d['local_index']];d['reference_index']=local_index[d['reference_index']]
+        total_build+=time.monotonic()-tic
+        del pred,data,C,by
+        K,E,initial=batch['K'].cuda(),batch['E'].cuda(),batch['pred_poses'].cuda()
+        factors=[];count=0;fingerprint=hashlib.sha256()
+        for item in batch['factors']:
+            s,t=item['source'],item['target'];raw=item['data'];keep=base_keep(item['flags'],spec)&item['stereo_gates'][gate_key(spec)]
+            uv=raw[:,3:5].long();ti=uv[:,1]*w+uv[:,0]
+            keep &= ~(maps[ids[s//2],s%2,item['source_index']]<.6)&~(maps[ids[t//2],t%2,ti]<.6)
+            data=raw[keep];fingerprint.update(data.numpy().tobytes());count+=len(data);factors.append(Factor(s,t,data.cuda()))
+        scales=torch.zeros(2*n,device='cuda')
+        if ids[0] in scales_saved:scales[:2]=scales_saved[ids[0]].cuda()
+        torch.cuda.synchronize();tic=time.monotonic()
+        try:T,sc,rec=solve(initial,scales,K,E,factors,active_frames=list(range(n)),max_iters=30,stop_relative=False,huber=True)
+        except (RuntimeError,ValueError) as ex:T,sc,rec=initial,scales,{'accepted':False,'converged':False,'reason':str(ex)}
+        participating={v//2 for f in factors if len(f.data)>0 for v in (f.source,f.target)}
+        if participating!=set(range(n)) or rec.get('anchors')!=[0]:rec['converged']=False;rec['rejection_reason']='disconnected_or_missing_frame_constraints'
+        T,sc,fallback=commit_or_fallback(initial,scales,T,sc,rec)
+        for j,fr in enumerate(ids):
+            if fr in selected or j==0:scales_saved[fr]=sc[2*j:2*j+2].cpu()
+        if a.n_his>1:
+            if ids[0] not in graph.nodes:
+                graph.add_node(ids[0],K[:2],E[:2],sc[:2])
+                if loop:loop.register(ids[0],ims[full_ids.index(ids[0])])
+            k,e,_=graph.nodes[ids[0]];graph.nodes[ids[0]]=(k,e,sc[:2].detach().cpu().clone())
+        committed=set(history)
+        r=0;poses=T.cpu().numpy()
+        for j in range(1,n):
+            store.add(ids[j],ids[r],np.linalg.inv(poses[r])@poses[j],ids[j] in selected)
+            if ids[j] in selected:
+                r=j
+                if a.n_his>1:
+                    fid=ids[j];graph.add_node(fid,K[2*j:2*j+2],E[2*j:2*j+2],sc[2*j:2*j+2]);committed.add(fid)
+                    relevant=[f for f in global_factors if full_ids[f.source//2]==fid or full_ids[f.target//2]==fid or f.source//2==f.target//2]
+                    additions=graph.add_edges(full_ids,relevant,committed)
+                    if loop:
+                        loop_edges=loop.propose(fid,ims[full_ids.index(fid)],model,move)
+                        gr=optimize_with_loops(graph,store,loop_edges);loop.finish(gr)
+                    else:gr=graph.optimize(store)
+                    gr.update(keyframe=fid,window=wi,new_edges=len(additions));global_rows.append(gr)
+                    with (out/'global.jsonl').open('a') as f:f.write(json.dumps(gr)+'\n')
+                    for fr,(_,_,depth_scale) in graph.nodes.items():scales_saved[fr]=depth_scale.clone()
+        torch.cuda.synchronize();total_ba+=time.monotonic()-tic
+        rec['history']=history
+        rec['inference_frame_indices']=full_ids
+        rec['global_calls']=len(global_rows)
+        rec['global_applied']=sum(g.get('applied',False) for g in global_rows)
+        rec['selected_keyframes']=sorted(selected)
+        rec['keyframe_decisions']=decisions
+        rec['factor_pairs']=[[f.source,f.target,len(f.data)] for f in factors]
+        rec.update(window=wi,frame_indices=ids,used_pred_pose=fallback,observations=count,factors_sha256=fingerprint.hexdigest())
+        receipts.append(rec)
+        with (out/'windows.jsonl').open('a') as f:f.write(json.dumps(rec)+'\n')
+        ref=ids[r];next_frame=ids[-1]+1;wi+=1
+        progress={'global_calls':len(global_rows),'global_applied':sum(g.get('applied',False) for g in global_rows),'keyframes':len(keys),'threshold':a.keyframe_threshold,'N':a.N,'window':wi,'frames':next_frame,'total_frames':len(sequence),'elapsed_s':time.monotonic()-start}
+        (out/'progress.json').write_text(json.dumps(progress));print(json.dumps(progress),flush=True)
+        del batch,factors,global_factors,items
+    poses=np.stack([store.world(i) for i in range(len(sequence))])
+    stamps=sequence.timestamps-sequence.timestamps[0]
+    np.savetxt(out/'estimated.tum',np.column_stack((stamps,poses[:,:3,3],Rotation.from_matrix(poses[:,:3,:3]).as_quat())),fmt='%.12f')
+    np.savez_compressed(out/'trajectory.npz',camera_to_world=poses,timestamps=stamps,source_frame_ids=sequence.source_ids)
+    (out/'poses.json').write_text(json.dumps(store.frames))
+    (out/'keyframes.json').write_text(json.dumps(sorted(keys)))
+    (out/'eye_log_scales.json').write_text(json.dumps({str(k):v.tolist() for k,v in scales_saved.items()}))
+    faces=np.stack((model.mano.mano_right.faces,model.mano.mano_left.faces))
+    hands.export(out,poses,sequence.source_ids,stamps,faces)
+    result=dict(frames=len(sequence),keyframes=len(keys),N_his=a.n_his,N_new=a.n_new,loop=a.loop,
+                global_calls=len(global_rows),global_applied=sum(g.get('applied',False) for g in global_rows),
+                graph_edges=len(graph.edges),accepted_windows=sum(not r['used_pred_pose'] for r in receipts),
+                tracking_decode_calls=wi,inference_seconds=total_infer,build_seconds=total_build,
+                BA_seconds=total_ba,seconds=time.monotonic()-start,peak_gpu_bytes=torch.cuda.max_memory_allocated(),
+                valid_hands=int(sum(v['valid'].sum() for v in hands.frames.values())),
+                mask_step=c.get('mask_step'),mano_step=c.get('mano_step'))
+    if loop:result.update(loop.summary())
+    (out/'results.json').write_text(json.dumps(result,indent=2))
+    (out/'SUCCESS.json').write_text(json.dumps(dict(complete=True,**result),indent=2))
+    print('COMPLETE',json.dumps(result),flush=True)
+    return result

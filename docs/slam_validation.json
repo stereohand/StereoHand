@@ -1,0 +1,88 @@
+{
+  "regression": {
+    "results": {
+      "complete": true,
+      "frames": 150,
+      "keyframes": 75,
+      "N_his": 3,
+      "N_new": 13,
+      "loop": true,
+      "global_calls": 74,
+      "global_applied": 74,
+      "graph_edges": 2058,
+      "accepted_windows": 3,
+      "tracking_decode_calls": 12,
+      "inference_seconds": 46.77584000490606,
+      "build_seconds": 142.64653648808599,
+      "BA_seconds": 920.2608856856823,
+      "seconds": 1203.3165265191346,
+      "peak_gpu_bytes": 18144786432,
+      "valid_hands": 251,
+      "mask_step": 300000,
+      "mano_step": 180000,
+      "loop_queries": 74,
+      "loop_pi3_calls": 62,
+      "loop_edges_applied": 100,
+      "loop_proposal_seconds": 89.56145112216473,
+      "loop_verified_pairs": 25
+    },
+    "sim3_ate": {
+      "rmse_cm": 1.7229081627437255,
+      "p95_cm": 2.7466326962156553,
+      "scale": 1.0118824834598363
+    },
+    "se3_ate": {
+      "rmse_cm": 1.808895245315418,
+      "p95_cm": 2.7424434713779653,
+      "scale": 1.0
+    },
+    "max_center_difference_to_v1_mm": 8.088941116469286e-10,
+    "same_keyframes_as_v1": true,
+    "same_inference_windows_as_v1": true,
+    "same_factor_hashes_as_v1": true,
+    "world_export_consistent": true
+  },
+  "online": {
+    "results": {
+      "complete": true,
+      "frames": 150,
+      "keyframes": 75,
+      "N_his": 3,
+      "N_new": 13,
+      "loop": true,
+      "global_calls": 74,
+      "global_applied": 74,
+      "graph_edges": 2078,
+      "accepted_windows": 6,
+      "tracking_decode_calls": 12,
+      "inference_seconds": 44.45724465325475,
+      "build_seconds": 144.03518447093666,
+      "BA_seconds": 944.7428644038737,
+      "seconds": 1202.2370199430734,
+      "peak_gpu_bytes": 18137372160,
+      "valid_hands": 251,
+      "mask_step": 300000,
+      "mano_step": 180000,
+      "loop_queries": 74,
+      "loop_pi3_calls": 62,
+      "loop_edges_applied": 120,
+      "loop_proposal_seconds": 91.87103541381657,
+      "loop_verified_pairs": 30
+    },
+    "sim3_ate": {
+      "rmse_cm": 1.7219409340175855,
+      "p95_cm": 2.6833111937306056,
+      "scale": 1.0114358237021697
+    },
+    "se3_ate": {
+      "rmse_cm": 1.8018370762826756,
+      "p95_cm": 2.7637540661366735,
+      "scale": 1.0
+    },
+    "max_center_difference_to_v1_mm": 19.08989400118577,
+    "same_keyframes_as_v1": true,
+    "same_inference_windows_as_v1": true,
+    "same_factor_hashes_as_v1": false,
+    "world_export_consistent": true
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "name": "my_sequence",
+  "mano_left_basis": "B",
+  "intrinsics": [
+    [
+      400,
+      0,
+      259
+    ],
+    [
+      0,
+      400,
+      189
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "right_intrinsics": [
+    [
+      400,
+      0,
+      259
+    ],
+    [
+      0,
+      400,
+      189
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "T_right_from_left": [
+    [
+      1,
+      0,
+      0,
+      -0.12
+    ],
+    [
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "frames": [
+    {
+      "frame_id": 0,
+      "timestamp_seconds": 0.0,
+      "left_image": "left/000000.png",
+      "right_image": "right/000000.png"
+    },
+    {
+      "frame_id": 1,
+      "timestamp_seconds": 0.1,
+      "left_image": "left/000001.png",
+      "right_image": "right/000001.png"
+    }
+  ]
+}

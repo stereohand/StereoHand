@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stereohand"
+version = "0.1.0"
+description = "Calibrated stereo hand reconstruction and dense visual SLAM"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24,<2", "scipy", "torch>=2.4", "torchvision", "opencv-python>=4.8,<4.12", "Pillow", "timm", "einops", "safetensors", "smplx", "PyYAML", "omegaconf", "yacs", "huggingface-hub", "imageio", "trimesh"]
+
+[project.optional-dependencies]
+cloud = ["boto3"]
+training = ["hydra-core", "accelerate"]
+test = ["pytest"]
+evaluation = ["matplotlib"]
+
+[project.scripts]
+stereohand-reconstruct = "stereohand.cli:main"
+
+[tool.setuptools.packages.find]
+where = [".", "vendor"]
+include = ["stereohand*", "infinihand*"]
+namespaces = true
