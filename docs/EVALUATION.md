@@ -1,6 +1,6 @@
 # EgoPro refinement comparison
 
-The separate evaluation helper reproduces the six-condition report for the validated EgoPro Align Chairs scene. It is not used by reconstruction or refinement. Install plotting dependencies with `pip install -e '.[evaluation]'`.
+The separate evaluation helper reproduces the before/after report for the validated EgoPro Align Chairs scene. It is not used by reconstruction or refinement. Install plotting dependencies with `pip install -e '.[evaluation]'`.
 
 ```bash
 python evaluation/compare_egopro_refinement.py \
@@ -9,7 +9,7 @@ python evaluation/compare_egopro_refinement.py \
   --trajectory /path/to/reconstruction/trajectory.npz
 ```
 
-`--root` contains the six directories written by `stereohand.refinement.cli --ablation`. The evaluation-only input NPZ contains:
+`--root` contains the condition directories written by `stereohand.refinement.cli --ablation`. The evaluation-only input NPZ contains:
 
 - `images`, `right_images`: RGB uint8 `[T,378,518,3]`.
 - `K`, `KR`: image intrinsics `[T,3,3]`.
@@ -22,4 +22,4 @@ python evaluation/compare_egopro_refinement.py \
 
 All conditions share the intersection of annotated-valid and prediction-valid hands. Camera/relative/world MPJPE, wrist depth error, both-eye reprojection error, acceleration error, and shape variation are reported. World alignment is fitted once from camera centers, with SE(3) only, and shared by all conditions. Acceleration uses actual timestamps and excludes gaps and missing detections.
 
-The generated page includes a quantitative table, frame/case selectors, camera-space mesh overlays, world-space joint visualization, error/depth curves and a four-column video. `--reuse-images` refreshes metrics and curves while retaining existing rendered frame images. FFmpeg is used for browser-compatible H.264 when installed.
+The generated page includes a quantitative table, frame/case selectors, camera-space mesh overlays, world-space joint visualization, error/depth curves and a two-column raw-versus-beta+SG5 projection video. `--reuse-images` refreshes metrics and curves while retaining existing rendered frame images. FFmpeg is used for browser-compatible H.264 when installed.

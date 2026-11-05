@@ -30,6 +30,7 @@ def reconstruct(sequence,config,output,model=None):
               'hand_mask_in_BA':False,'hand_valid':'geometry_crop_valid AND mask presence > .9',
               'world_frame':'first left camera; metric stereo calibration; no GT alignment',
               'mano_export':'first inference per timestamp, recomposed with final globally optimized trajectory',
+              'hand_refinement':'whole-sequence beta + SG5' if config.get('hand_refinement',True) else 'off',
               'config':config}
     (out/'protocol.json').write_text(json.dumps(protocol,indent=2))
     keys={0}
@@ -174,6 +175,10 @@ def reconstruct(sequence,config,output,model=None):
     (out/'eye_log_scales.json').write_text(json.dumps({str(k):v.tolist() for k,v in scales_saved.items()}))
     faces=np.stack((model.mano.mano_right.faces,model.mano.mano_left.faces))
     hands.export(out,poses,sequence.source_ids,stamps,faces)
+    refinement=None
+    if config.get('hand_refinement',True):
+        from .refinement.cli import refine_in_place
+        refinement=refine_in_place(out,poses,model.mano.cfg.mano_model_path,model.mano.cfg.wilor_root,sequence.basis)
     result=dict(frames=len(sequence),keyframes=len(keys),N_his=a.n_his,N_new=a.n_new,loop=a.loop,
                 global_calls=len(global_rows),global_applied=sum(g.get('applied',False) for g in global_rows),
                 graph_edges=len(graph.edges),accepted_windows=sum(not r['used_pred_pose'] for r in receipts),
@@ -181,6 +186,7 @@ def reconstruct(sequence,config,output,model=None):
                 BA_seconds=total_ba,seconds=time.monotonic()-start,peak_gpu_bytes=torch.cuda.max_memory_allocated(),
                 valid_hands=int(sum(v['valid'].sum() for v in hands.frames.values())),
                 mask_step=c.get('mask_step'),mano_step=c.get('mano_step'))
+    result['hand_refinement']=refinement
     if loop:result.update(loop.summary())
     (out/'results.json').write_text(json.dumps(result,indent=2))
     (out/'SUCCESS.json').write_text(json.dumps(dict(complete=True,**result),indent=2))

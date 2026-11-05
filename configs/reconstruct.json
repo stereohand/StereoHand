@@ -44,5 +44,6 @@
   "sequence": {
     "adapter": "local",
     "manifest": "/path/to/sequence.json"
-  }
+  },
+  "hand_refinement": true
 }

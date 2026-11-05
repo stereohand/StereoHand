@@ -16,9 +16,8 @@ flowchart LR
     P --> C[SALAD retrieval and two-eye PnP verification]
     C --> G
     H --> O[Camera-space MANO]
-    O --> W[World-space hands]
-    G --> W
-    O --> R[Optional hand refinement]
+    G --> W[World-space hands]
+    O --> R[Sequence beta + SG5]
     R --> W
 ```
 
@@ -37,7 +36,7 @@ python -m unittest discover -s tests -v
 
 Validated runtime: Python 3.11, PyTorch 2.6.0, torchvision 0.21.0, NumPy 1.26.4, OpenCV 4.11.0 and Triton 3.2.0.
 
-Dense matching and mask-guided refinement use Triton, included with Linux CUDA PyTorch. The model runtime also uses the source trees and assets listed in [ASSETS.md](docs/ASSETS.md). Prepared object-storage datasets require `pip install -e '.[cloud]'`; local image sequences do not.
+Dense matching uses Triton, included with Linux CUDA PyTorch. The model runtime also uses the source trees and assets listed in [ASSETS.md](docs/ASSETS.md). Prepared object-storage datasets require `pip install -e '.[cloud]'`; local image sequences do not.
 
 ## Reconstruct hands and camera motion
 
@@ -63,8 +62,10 @@ The default window contains three historical keyframes plus thirteen new stereo 
 
 | File | Contents |
 |---|---|
-| `hands_camera.npz` | MANO joints, vertices, rotations, shape, wrist translation, predicted masks and valid flags in the left image camera |
+| `hands_camera.npz` | Final MANO after whole-sequence beta alignment and SG5, in the left image camera |
 | `hands_world.npz` | The same hand geometry transformed by the final globally optimized camera trajectory |
+| `hands_camera_raw.npz`, `hands_world_raw.npz` | Original network hand predictions before refinement |
+| `POSTPROCESS.json` | Shape alignment and SG5 settings and timing |
 | `trajectory.npz`, `estimated.tum` | Metric camera-to-world poses and timestamps |
 | `keyframes.json`, `windows.jsonl`, `global.jsonl` | Keyframe selection and local/global optimization receipts |
 | `protocol.json`, `SUCCESS.json` | Effective settings and completed-run statistics |
@@ -72,19 +73,20 @@ The default window contains three historical keyframes plus thirteen new stereo 
 
 The first left camera anchors the world frame. Hands are exported from their first inference window; later camera BA updates are applied to **all** saved hands at final export. Validity requires both a valid crop and predicted mask presence. The SLAM factors use background motion filtering; hand-mask rejection in BA remains disabled in v1. There is no Gaussian-splatting mapper.
 
-## Optional hand refinement
+## Hand refinement
 
-The [InfiniHand](https://github.com/infinihand/InfiniHand) refinement consists of fixed per-hand shape β, mask-guided joint-LSP depth, and SG5 translation/rotation smoothing. The adapter preserves StereoHand's MANO basis and crop-camera convention. It uses predicted masks and joints, while keeping the camera trajectory fixed.
+The default refinement follows the shape and smoothing steps of [InfiniHand](https://github.com/infinihand/InfiniHand): one robust beta vector per hand over the whole sequence, followed by SG5 smoothing of wrist translation and MANO rotations. Joint-LSP is not part of this pipeline. Camera poses remain fixed. Set `hand_refinement: false` to export raw hands only.
+
+To refine an existing raw reconstruction:
 
 ```bash
 python -m stereohand.refinement.cli \
   --config configs/reconstruct.json \
   --prediction outputs/my_sequence \
-  --output outputs/my_sequence_refined \
-  --lambda-fp 0.5
+  --output outputs/my_sequence_refined
 ```
 
-Add `--ablation` to export raw, β-only, LSP-only, SG5-only, β+LSP and the complete combination. These operations use the whole clip; they are offline. See [POSTPROCESS.md](docs/POSTPROCESS.md) and the [quantitative/visual comparison helper](docs/EVALUATION.md).
+Add `--ablation` to export raw, beta-only, SG5-only and beta+SG5. These operations use the whole clip; they are offline. See [POSTPROCESS.md](docs/POSTPROCESS.md) and the [quantitative/visual comparison helper](docs/EVALUATION.md).
 
 ## Validation
 

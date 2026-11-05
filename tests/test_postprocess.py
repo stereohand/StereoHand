@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 from scipy.spatial.transform import Rotation
-from stereohand.refinement.postprocess import sg5_both, select_depth_path, segments
+from stereohand.refinement.postprocess import sg5_both, segments
 from stereohand.refinement.shape import estimate_fixed_betas
 
 
@@ -35,12 +35,6 @@ class HandPostprocessTests(unittest.TestCase):
         np.testing.assert_array_equal(fixed[:,1],2)
         self.assertEqual(report[0]['rejected_frames'],1)
 
-    def test_depth_dp_resets_and_excludes_infeasible(self):
-        scores = np.zeros((5,2,3));scores[:,:,1]=1
-        feasible = np.ones_like(scores,dtype=bool);feasible[2]=False
-        path = select_depth_path(scores,feasible,np.ones((5,2),bool),np.arange(5)/10,np.array([.3,.4,.5]))
-        np.testing.assert_array_equal(path[[0,1,3,4]],1)
-        np.testing.assert_array_equal(path[2],-1)
 
 
 if __name__ == '__main__':

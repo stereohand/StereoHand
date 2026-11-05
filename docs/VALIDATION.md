@@ -17,7 +17,7 @@ The measured reconstruction times were 1203.3 s and 1202.2 s, including model lo
 
 CPU validation covers retrieval exclusions, two-eye PnP geometry, outlier rejection, transactional loop rollback, final-pose hand export, empty-mask suppression, calibration and image ordering, robust beta, temporal gap handling and SO(3) smoothing. Package wheel construction and command-line import were also checked. Numeric shape/temporal/depth-path helpers match the pinned InfiniHand source.
 
-## Hand refinement ablation
+## Historical hand refinement ablation
 
 All conditions use the same raw Mask 300k / MANO 180k predictions, left basis B, final frozen-v1 camera trajectory and 247 GT-valid hand instances. The model predicted all 247 annotated instances, plus 4 additional hand slots. GT is only used for evaluation; masks, joints and crop-camera tensors used by refinement come from the network. World evaluation shares one camera-center SE(3) alignment and no per-hand or scale fitting.
 
@@ -32,7 +32,7 @@ All conditions use the same raw Mask 300k / MANO 180k predictions, left basis B,
 
 Fixed beta removes shape variation with a small positional change (+0.08 mm camera MPJPE). SG5 reduces acceleration error by 15.7%, with +0.10 mm camera MPJPE. Joint LSP improves right-hand MPJPE (15.40 → 13.79 mm), but worsens the left hand (14.53 → 18.08 mm); mean left-wrist signed z error shifts from −2.47 to −13.65 mm. No depth candidate hits the search boundary, and no LSP stage falls back.
 
-The complete combination reduces acceleration error by 20.7% but increases camera MPJPE by 4.8%. Raw remains the default; shape fixing and smoothing are optional. A future stereo-aware depth refinement should retain the stereo depth prior and constrain both image projections instead of relying on a single predicted silhouette. This is a recommendation from one scene, not a tested modification.
+The complete combination reduces acceleration error by 20.7% but increases camera MPJPE by 4.8%. The selected production pipeline is now whole-sequence beta alignment plus SG5, evaluated below. Joint-LSP has been removed from that pipeline; the table above records the earlier controlled comparison.
 
 The full combined numerical refinement took 6.61 s for this clip when reusing the already computed beta+LSP stage, excluding data loading, NPZ writing and visualization. This is a single timing, not a benchmark.
 
@@ -41,3 +41,9 @@ This 247-instance protocol differs from the earlier old/new-checkpoint compariso
 [Machine-readable hand results and refinement receipts](hand_refinement_validation.json).
 
 Local effects matter: joint LSP reduces frame 118 camera MPJPE from 320.3 to 128.5 mm, but increases frame 129 from 20.1 to 80.2 mm. Frame 118 has hands at the image boundary and remains inaccurate after refinement. Similar image projections can therefore conceal different 3D depth errors; inspect both the stereo overlays and world-space curves.
+
+## Selected default: sequence beta + SG5
+
+On the same 150 frames and 247 GT-valid hand instances, camera MPJPE changes from 14.945 to 15.117 mm; world MPJPE from 33.155 to 33.374 mm; wrist absolute z error from 10.787 to 10.864 mm. World acceleration error falls from 2.309 to 1.951 m/s^2 (15.5% reduction). Beta is fixed per hand across the whole sequence; the camera trajectory is identical. Joint-LSP is excluded.
+
+[Selected-mode metrics](selected_refinement_validation.json).

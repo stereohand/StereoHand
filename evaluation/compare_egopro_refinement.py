@@ -5,8 +5,8 @@ import numpy as np
 import cv2
 from scipy.spatial.transform import Rotation
 
-CASES=['raw','beta','lsp','sg5','beta_lsp','all']
-NAMES={'raw':'Raw','beta':'Fixed beta','lsp':'Joint LSP','sg5':'SG5','beta_lsp':'Beta + LSP','all':'Beta + LSP + SG5'}
+CASES=['raw','beta','lsp','sg5','beta_lsp','all','beta_sg5']
+NAMES={'raw':'Raw','beta':'Fixed beta','lsp':'Joint LSP','sg5':'SG5','beta_lsp':'Beta + LSP','all':'Beta + LSP + SG5','beta_sg5':'Sequence beta + SG5'}
 
 def align_pose(poses,gt):
     a,b=poses[:,:3,3],gt[:,:3,3]
@@ -26,8 +26,11 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
     inp=np.load(inputs_path);poses=np.load(trajectory_path)['camera_to_world'];aligned,R,t=align_pose(poses,inp['gt_c2w'])
     # Cache only renderer/scoring arrays: NPZ indexing otherwise re-decompresses
     # a whole sequence on every frame and repeatedly reads remote storage.
+    cases=[case for case in CASES if (root/case/'hands_camera.npz').exists()]
+    if 'raw' not in cases:raise ValueError('Raw predictions required')
+    display_cases=('raw','beta_sg5') if 'beta_sg5' in cases else ('raw','beta','beta_lsp','all')
     predictions={}
-    for case in CASES:
+    for case in cases:
         with np.load(root/case/'hands_camera.npz') as archive:
             predictions[case]={key:archive[key] for key in ('joints','vertices','valid','faces','betas')}
     gt=inp['gt'];gv=inp['gt_valid'];ts=inp['timestamps'];common=gv.copy();n=len(ts)
@@ -52,11 +55,11 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
             metrics[c][f'camera_mpjpe_{label}_mm']=float(err[:,hand][common[:,hand]].mean())
             metrics[c][f'wrist_z_bias_{label}_mm']=float((j[:,hand,0,2]-gt[:,hand,0,2])[common[:,hand]].mean()*1000)
         curves[c]={'mpjpe':[float(err[i][common[i]].mean()) if common[i].any() else None for i in range(n)],'wrist_z_right':[float(j[i,0,0,2]) if p['valid'][i,0] else None for i in range(n)],'wrist_z_left':[float(j[i,1,0,2]) if p['valid'][i,1] else None for i in range(n)],'acceleration_error':[float(ae[i][triples[i]].mean()) if triples[i].any() else None for i in range(n-2)]}
-    summary={'frames':n,'scene':'EgoPro Align Chairs / 01d27f3f-756a-4751-a52c-15904aa129c1','metrics':metrics,'common_hands':int(common.sum()),'valid_acceleration_triples':int(triples.sum()),'mano_left_basis':'B','world_alignment':'single camera-center SE3 shared by all conditions; no scale or per-hand fitting','ground_truth':'dataset MANO-derived annotations','camera_trajectory_fixed':True,'postprocess_lambda':.5,'same_forward_auxiliary':True}
+    summary={'frames':n,'scene':'EgoPro Align Chairs / 01d27f3f-756a-4751-a52c-15904aa129c1','metrics':metrics,'common_hands':int(common.sum()),'valid_acceleration_triples':int(triples.sum()),'mano_left_basis':'B','world_alignment':'single camera-center SE3 shared by all conditions; no scale or per-hand fitting','ground_truth':'dataset MANO-derived annotations','camera_trajectory_fixed':True,'selected_postprocess':'whole-sequence beta + SG5' if 'beta_sg5' in cases else None,'historical_lsp_lambda':.5 if 'lsp' in cases else None,'same_forward_auxiliary':True}
     (root/'METRICS.json').write_text(json.dumps(summary,indent=2))
     import matplotlib;matplotlib.use('Agg');import matplotlib.pyplot as plt
     fig,ax=plt.subplots(2,2,figsize=(14,8));colors=plt.cm.tab10(np.arange(6))
-    for c,color in zip(CASES,colors):
+    for c,color in zip(cases,colors):
         ax[0,0].plot(ts,curves[c]['mpjpe'],label=NAMES[c],color=color,lw=1)
         ax[0,1].plot(ts[1:-1],curves[c]['acceleration_error'],label=NAMES[c],color=color,lw=1)
         for h in (0,1):ax[1,h].plot(ts,curves[c]['wrist_z_right' if h==0 else 'wrist_z_left'],label=NAMES[c],color=color,lw=1)
@@ -66,7 +69,7 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
     ax[0,0].legend(fontsize=8,ncol=3);ax[1,0].legend(fontsize=8,ncol=3);fig.tight_layout();fig.savefig(web/'metrics.png',dpi=160);plt.close(fig)
     if render_images:
         images=inp['images'];right=inp['right_images'];writers={};chosen=set(np.linspace(0,n-1,6,dtype=int));overview=[]
-        writer=cv2.VideoWriter(str(web/'comparison_raw.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),1/np.median(dt),(2072,756))
+        writer=cv2.VideoWriter(str(web/'comparison_raw.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),1/np.median(dt),(518*len(display_cases),756))
         if not writer.isOpened():raise RuntimeError('video encoder failed')
         for i in range(n):
             panels={}
@@ -83,7 +86,7 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
                     cv2.putText(im,label,(7,18),cv2.FONT_HERSHEY_SIMPLEX,.42,(245,245,245),1,cv2.LINE_AA);eyes.append(im)
                 panels[c]=np.concatenate(eyes,0)
                 cv2.imwrite(str(web/'frames'/f'{c}_{i:03d}.jpg'),panels[c],[cv2.IMWRITE_JPEG_QUALITY,87])
-            wide=np.concatenate([panels[c] for c in ('raw','beta','beta_lsp','all')],1);writer.write(wide)
+            wide=np.concatenate([panels[c] for c in display_cases],1);writer.write(wide)
             if i in chosen:overview.append(cv2.resize(wide,(1036,378)))
             if i%25==0:print('VISUALIZE',i,flush=True)
         writer.release()
@@ -92,10 +95,10 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
             subprocess.run([ffmpeg,'-y','-loglevel','error','-i',str(web/'comparison_raw.mp4'),'-c:v','libx264','-crf','20','-pix_fmt','yuv420p','-movflags','+faststart',str(web/'comparison.mp4')],check=True);(web/'comparison_raw.mp4').unlink()
         else:shutil.move(web/'comparison_raw.mp4',web/'comparison.mp4')
         cv2.imwrite(str(web/'overview.jpg'),np.concatenate(overview,0))
-    payload={'summary':summary,'cases':CASES,'names':NAMES,'curves':curves,'worlds':{c:np.nan_to_num(v).round(5).tolist() for c,v in worlds.items()},'valid':predictions['raw']['valid'].tolist(),'gt':np.nan_to_num(inp['gt_world']).round(5).tolist(),'gt_valid':gv.tolist(),'camera':aligned[:,:3,3].tolist(),'timestamps':ts.tolist(),'source_ids':inp['source_frame_ids'].tolist(),'edges':EDGES}
+    payload={'summary':summary,'cases':cases,'names':NAMES,'curves':curves,'worlds':{c:np.nan_to_num(v).round(5).tolist() for c,v in worlds.items()},'valid':predictions['raw']['valid'].tolist(),'gt':np.nan_to_num(inp['gt_world']).round(5).tolist(),'gt_valid':gv.tolist(),'camera':aligned[:,:3,3].tolist(),'timestamps':ts.tolist(),'source_ids':inp['source_frame_ids'].tolist(),'edges':EDGES}
     (web/'data.js').write_text('const DATA='+json.dumps(payload,separators=(',',':'),allow_nan=False)+';')
     shutil.copy2(Path(__file__).with_name('postprocess_report.html'),web/'index.html')
-    (root/'EVALUATION_SUCCESS.json').write_text(json.dumps({'complete':True,'frames':n,'conditions':6,'metrics':'METRICS.json','visualization':'web/index.html'}))
+    (root/'EVALUATION_SUCCESS.json').write_text(json.dumps({'complete':True,'frames':n,'conditions':len(cases),'metrics':'METRICS.json','visualization':'web/index.html'}))
     print(json.dumps(summary,indent=2),flush=True)
 
 if __name__=='__main__':
