@@ -34,11 +34,33 @@ class LoopConfig:
 
 
 class LeftDatabase:
-    """Cache one normalized SALAD vector per committed LEFT keyframe."""
+    """Exact L2 retrieval with append-only storage and bounded query scratch.
+
+    The distance arithmetic and temporal exclusion match the reference. We
+    avoid stacking the history on every query and sort only the requested
+    candidates; equal-distance ties retain insertion order.
+    """
     def __init__(self, config):
         self.config = config
         self.ids = []
-        self.descriptors = []
+        self._vectors = None
+        self._scratch = None
+
+    @property
+    def descriptors(self):
+        return [] if self._vectors is None else self._vectors[:len(self.ids)]
+
+    def _reserve(self, dimension):
+        count = len(self.ids)
+        if self._vectors is None:
+            self._vectors = np.empty((64, dimension), dtype=np.float32)
+            # SALAD has 8448 dimensions; this caps subtraction scratch at 4 MiB.
+            rows = max(1, min(256, (4 * 1024**2) // (dimension * 4)))
+            self._scratch = np.empty((rows, dimension), dtype=np.float32)
+        elif count == len(self._vectors):
+            larger = np.empty((2 * count, dimension), dtype=np.float32)
+            larger[:count] = self._vectors
+            self._vectors = larger
 
     def update(self, fid, descriptor, blocked=()):
         if self.ids and fid <= self.ids[-1]:
@@ -48,18 +70,52 @@ class LeftDatabase:
         if not np.isfinite(vector).all() or not np.isfinite(norm) or norm < 1e-8:
             raise ValueError('Invalid retrieval descriptor')
         vector = vector / norm
-        if self.descriptors and vector.shape != self.descriptors[0].shape:
+        if self._vectors is not None and vector.shape != self._vectors.shape[1:]:
             raise ValueError('Descriptor dimensions changed')
-        allowed = [i for i in range(max(0, len(self.ids)-self.config.exclude_recent))
-                   if self.ids[i] not in blocked]
+        self._reserve(len(vector))
+        end = max(0, len(self.ids) - self.config.exclude_recent)
+        allowed = np.ones(end, dtype=bool)
+        blocked = set(blocked)
+        if blocked:
+            allowed = np.fromiter((fid not in blocked for fid in self.ids[:end]), bool, count=end)
         result = []
-        if allowed:
-            distance = np.linalg.norm(np.stack([self.descriptors[i] for i in allowed])-vector, axis=1)
-            for index in np.argsort(distance, kind='stable')[:self.config.topk]:
-                result.append({'frame': self.ids[allowed[index]], 'distance': float(distance[index])})
+        if allowed.any():
+            distance = np.full(end, np.inf, dtype=np.float32)
+            for start in range(0, end, len(self._scratch)):
+                stop = min(end, start + len(self._scratch))
+                if not allowed[start:stop].any():
+                    continue
+                work = self._scratch[:stop-start]
+                np.subtract(self._vectors[start:stop], vector, out=work)
+                distance[start:stop] = np.linalg.norm(work, axis=1)
+            distance[~allowed] = np.inf
+            k = min(self.config.topk, int(allowed.sum()))
+            cutoff = np.partition(distance, k-1)[k-1]
+            # Include the earliest boundary ties, then order by distance/index.
+            chosen = np.flatnonzero(distance < cutoff)
+            ties = np.flatnonzero(distance == cutoff)[:k-len(chosen)]
+            chosen = np.concatenate((chosen, ties))
+            chosen = chosen[np.lexsort((chosen, distance[chosen]))]
+            result = [{'frame': self.ids[i], 'distance': float(distance[i])} for i in chosen]
+        self._vectors[len(self.ids)] = vector
         self.ids.append(fid)
-        self.descriptors.append(vector.copy())
         return result
+
+
+def _unique_pixel_count(pixels):
+    """Count rounded (u,v) pairs exactly using collision-free packed keys.
+
+    Sorting scalar keys avoids NumPy's structured two-column sort. The fallback
+    preserves the old int64 semantics even for extreme projected coordinates.
+    Negative coordinates are retained: clipping would change the coverage gate.
+    """
+    xy = np.rint(pixels).astype(np.int64)
+    if not len(xy):
+        return 0
+    if xy.min() < -(2**31) or xy.max() > 2**31-1:
+        return len(np.unique(xy, axis=0))
+    packed = np.ascontiguousarray(xy, dtype=np.int32).view(np.int64).reshape(-1)
+    return len(np.unique(packed))
 
 
 def verify_pair(factors, K, E, log_scales, image_hw, config):
@@ -78,6 +134,7 @@ only PnP inliers; a failed check returns no factors and cannot affect the graph.
                         for x in (K, E, log_scales)]
     if not all(np.isfinite(x).all() for x in (K, E, log_scales)):
         return [], {'accepted': False, 'reason': 'nonfinite_calibration_or_scale'}
+    K64 = K.astype(np.float64, copy=False)
     for s, t in directions:
         if (s, t) not in by or len(by[s, t].data) < minimum:
             return [], {'accepted': False, 'reason': 'insufficient_bidirectional_coverage'}
@@ -89,14 +146,14 @@ only PnP inliers; a failed check returns no factors and cannot affect the graph.
         ix = np.linspace(0, len(xyz)-1, min(4096, len(xyz)), dtype=int)
         cv2.setRNGSeed(123)
         ok, r, trans, inliers = cv2.solvePnPRansac(
-            xyz[ix], uv[ix], K[t].astype(np.float64), None,
+            xyz[ix], uv[ix], K64[t], None,
             iterationsCount=1000, reprojectionError=config.reprojection_px,
             confidence=.999, flags=cv2.SOLVEPNP_EPNP)
         ratio = 0. if inliers is None else len(inliers)/len(ix)
         if not ok or ratio < config.pnp_inlier_ratio:
             return [], {'accepted': False, 'reason': 'pnp_inlier_ratio', 'ratio': ratio}
         fit = ix[inliers[:, 0]]
-        ok, r, trans = cv2.solvePnP(xyz[fit], uv[fit], K[t].astype(np.float64), None,
+        ok, r, trans = cv2.solvePnP(xyz[fit], uv[fit], K64[t], None,
                                   r, trans, True, flags=cv2.SOLVEPNP_ITERATIVE)
         if not ok or not np.isfinite(r).all() or not np.isfinite(trans).all():
             return [], {'accepted': False, 'reason': 'pnp_refinement_failed'}
@@ -105,11 +162,14 @@ only PnP inliers; a failed check returns no factors and cannot affect the graph.
         projected = target_xyz@K[t].T
         pixel_error = np.linalg.norm(projected[:, :2]/np.maximum(projected[:, 2:], 1e-9)-uv, axis=1)
         keep = (target_xyz[:, 2] > .01) & (pixel_error <= config.reprojection_px)
+        # Unique coverage cannot exceed the number of retained observations.
+        if keep.sum() < minimum or keep.mean() < config.pnp_inlier_ratio:
+            return [], {'accepted': False, 'reason': 'insufficient_inlier_coverage'}
         # Prevent many-to-one matches from passing as broad image coverage.
         source_uv = xyz@K[s].T
         source_uv = source_uv[:, :2]/np.maximum(source_uv[:, 2:], 1e-9)
-        source_count = len(np.unique(np.rint(source_uv[keep]).astype(np.int64), axis=0))
-        target_count = len(np.unique(np.rint(uv[keep]).astype(np.int64), axis=0))
+        source_count = _unique_pixel_count(source_uv[keep])
+        target_count = _unique_pixel_count(uv[keep])
         if min(source_count, target_count) < minimum or keep.mean() < config.pnp_inlier_ratio:
             return [], {'accepted': False, 'reason': 'insufficient_inlier_coverage'}
         camera_transform = np.eye(4)

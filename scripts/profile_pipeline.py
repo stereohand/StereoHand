@@ -169,6 +169,7 @@ def main():
     t.replace(loop.LoopClosure, 'propose', timed_propose)
     t.wrap(loop.LoopClosure, '__init__', 'SALAD_load')
     t.wrap(loop.LoopClosure, 'register', 'SALAD_retrieval')
+    t.wrap(loop.LeftDatabase, 'update', 'descriptor_retrieval')
     t.wrap(loop, 'verify_pair', 'PnP_verification')
     t.wrap(factors, 'build_factors', 'factor_build')
     t.replace(reconstruction, 'build_factors', factors.build_factors)
