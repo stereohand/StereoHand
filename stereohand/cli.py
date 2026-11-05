@@ -9,7 +9,7 @@ def load_config(path):
     path=Path(path).resolve()
     value=json.loads(os.path.expandvars(path.read_text()))
     path_keys={'hand_config','backbone_config','runtime_deps','mask_initial','mask_checkpoint',
-               'mano_initial','mano_checkpoint','matching_checkpoint','dinov2_repo','salad_checkpoint',
+               'mano_initial','mano_checkpoint','matching_checkpoint','inference_cache','dinov2_repo','salad_checkpoint',
                'motion_cache','manifest','storage_config','pi3_repo','pi3_checkpoint','stereo_repo',
                'stereo_checkpoint','lingbotmap_root','wilor_root','wilor_cfg','wilor_ckpt','mano_model_path'}
     def resolve(obj):

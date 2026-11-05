@@ -7,6 +7,8 @@ No GT boxes, poses, masks or joints enter inference.
 import copy
 import json
 import sys
+import time
+from contextlib import contextmanager
 from dataclasses import fields
 from pathlib import Path
 import torch
@@ -20,6 +22,22 @@ def checkpoint_state(path):
 
 class SharedHeads:
     def __init__(self, config, device='cuda'):
+        started = time.perf_counter()
+        self.startup_timings = {}
+        if config.get('inference_cache'):
+            from .startup_cache import restore
+            restore(self, config, device)
+            self.startup_timings['total_seconds'] = time.perf_counter()-started
+            return
+        @contextmanager
+        def stage(name):
+            begin = time.perf_counter()
+            try:
+                yield
+            finally:
+                if str(device).startswith('cuda') and torch.cuda.is_initialized():
+                    torch.cuda.synchronize(device)
+                self.startup_timings[name] = time.perf_counter()-begin
         if config.get('runtime_deps'):
             sys.path.insert(0, config['runtime_deps'])
         from stereohand.model import StereoHand
@@ -38,48 +56,54 @@ class SharedHeads:
         names = {f.name for f in fields(LingBotMapHandConfig)}
         values = {k: v for k, v in vars(cfg).items() if k in names}
         values['mano_model_path'] = getattr(cfg,'mano_model_path',str(Path(cfg.wilor_root)/'mano_data'))
-        mask = StereoHand(LingBotMapHandConfig(**values), options)
-        mask_state = checkpoint_state(config['mask_initial'])
-        mask_state.update(checkpoint_state(config['mask_checkpoint']))
-        mask.load_state_dict(mask_state, strict=True)
+        with stage('construct_and_base_weights'):
+            mask = StereoHand(LingBotMapHandConfig(**values), options)
+        with stage('mask_checkpoints'):
+            mask_state = checkpoint_state(config['mask_initial'])
+            mask_state.update(checkpoint_state(config['mask_checkpoint']))
+            mask.load_state_dict(mask_state, strict=True)
         print('[shared-heads] Mask checkpoint loaded', flush=True)
         self.pi3, self.stereo = mask.pi3, mask.stereo
         del mask.pi3, mask.stereo
         self.mask = mask
-        self.mano = copy.deepcopy(mask)
-        mano_state = checkpoint_state(config['mano_initial'])
-        mano_state.update(checkpoint_state(config['mano_checkpoint']))
-        for prefix in ('pi3.', 'stereo.'):
-            keys = [k for k in mano_state if k.startswith(prefix)]
-            for key in keys:
-                if key not in mask_state or not torch.equal(mano_state[key], mask_state[key]):
-                    raise ValueError(f'Mask/MANO frozen modules differ: {key}')
-        head_state = {k: v for k, v in mano_state.items() if not k.startswith(('pi3.', 'stereo.'))}
-        self.mano.load_state_dict(head_state, strict=True)
+        with stage('mano_module_copy'):
+            self.mano = copy.deepcopy(mask)
+        with stage('mano_checkpoints_and_audit'):
+            mano_state = checkpoint_state(config['mano_initial'])
+            mano_state.update(checkpoint_state(config['mano_checkpoint']))
+            for prefix in ('pi3.', 'stereo.'):
+                keys = [k for k in mano_state if k.startswith(prefix)]
+                for key in keys:
+                    if key not in mask_state or not torch.equal(mano_state[key], mask_state[key]):
+                        raise ValueError(f'Mask/MANO frozen modules differ: {key}')
+            head_state = {k: v for k, v in mano_state.items() if not k.startswith(('pi3.', 'stereo.'))}
+            self.mano.load_state_dict(head_state, strict=True)
         print('[shared-heads] MANO checkpoint loaded; frozen modules verified equal', flush=True)
-        matching = torch.load(config['matching_checkpoint'], map_location='cpu', mmap=True, weights_only=False)['model']
-        # Audit every frozen Pi3 parameter, never silently accept other changes.
-        differences = []
-        for key, tensor in self.pi3.model.state_dict().items():
-            if key not in matching or tensor.shape != matching[key].shape:
-                raise ValueError(f'Incompatible matching backbone: {key}')
-            if not torch.equal(tensor, matching[key].to(tensor.dtype)):
-                differences.append(key)
-        if set(differences) - {'register_token'}:
-            raise ValueError(f'Unexpected matching backbone differences: {differences}')
+        with stage('matching_checkpoint_and_audit'):
+            matching = torch.load(config['matching_checkpoint'], map_location='cpu', mmap=True, weights_only=False)['model']
+            # Audit every frozen Pi3 parameter, never silently accept other changes.
+            differences = []
+            for key, tensor in self.pi3.model.state_dict().items():
+                if key not in matching or tensor.shape != matching[key].shape:
+                    raise ValueError(f'Incompatible matching backbone: {key}')
+                if not torch.equal(tensor, matching[key].to(tensor.dtype)):
+                    differences.append(key)
+            if set(differences) - {'register_token'}:
+                raise ValueError(f'Unexpected matching backbone differences: {differences}')
         self.matching_token = matching['register_token'].clone()
         self.provenance = {'backbone_differences': differences, 'token_policy': 'hand',
                            'mask_step': config.get('mask_step'), 'mano_step': config.get('mano_step'),
                            'shared_pi3_calls_per_window': 1, 'gt_boxes_used': False}
-        self.correspond_decoder = copy.deepcopy(self.pi3.model.point_decoder)
-        self.correspond_head = CorrespondingHead(dim=1024)
-        for name in ('correspond_decoder', 'correspond_head'):
-            module = getattr(self, name)
-            module.load_state_dict({k[len(name)+1:]: v for k, v in matching.items() if k.startswith(name+'.')}, strict=True)
-            module.to(device).eval().requires_grad_(False)
-        del mask_state, mano_state, head_state, matching
-        for module in (self.pi3, self.stereo, self.mask, self.mano):
-            module.to(device).eval().requires_grad_(False)
+        with stage('matching_heads_and_transfer'):
+            self.correspond_decoder = copy.deepcopy(self.pi3.model.point_decoder)
+            self.correspond_head = CorrespondingHead(dim=1024)
+            for name in ('correspond_decoder', 'correspond_head'):
+                module = getattr(self, name)
+                module.load_state_dict({k[len(name)+1:]: v for k, v in matching.items() if k.startswith(name+'.')}, strict=True)
+                module.to(device).eval().requires_grad_(False)
+            del mask_state, mano_state, head_state, matching
+            for module in (self.pi3, self.stereo, self.mask, self.mano):
+                module.to(device).eval().requires_grad_(False)
         # Upstream CameraHead disables autocast internally and casts its input
         # to FP32. FrozenPi3 had converted this previously unused head to BF16.
         self.pi3.model.camera_head.float()
@@ -87,6 +111,8 @@ class SharedHeads:
         self.pi3.model.conf_head.float()
         print('[shared-heads] Ready: one Pi3, one FFS, two independent trained head branches', flush=True)
         self.device = device
+        self.startup_timings['backend'] = 'reference'
+        self.startup_timings['total_seconds'] = time.perf_counter()-started
 
     @torch.no_grad()
     def infer(self, batch, include_mano=True):

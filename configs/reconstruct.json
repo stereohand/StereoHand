@@ -1,5 +1,6 @@
 {
   "model": {
+    "inference_cache": null,
     "hand": {
       "wilor_root": "${STEREOHAND_ASSETS}/WiLoR",
       "model_variant": "mutual_joint_fusion",

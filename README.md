@@ -54,6 +54,8 @@ stereohand-reconstruct \
 
 Use a fresh output directory. `python -m stereohand.cli` is equivalent to the installed command.
 
+For repeated inference, build a local startup cache once with `python scripts/export_inference_cache.py --config configs/reconstruct.json --output outputs/model_cache`, then run with `--config outputs/model_cache/reconstruct.json`. The cache restores the already verified model without repeating construction, checkpoint overlays and backbone comparisons. Configuration, source assets and code are checked on startup. See [startup cache usage and validation](docs/STARTUP_CACHE.md).
+
 Supply a sequence JSON following [sequence.example.json](configs/sequence.example.json): synchronized RGB image paths, timestamps, left/right intrinsics and `T_right_from_left`. The transform maps left-camera coordinates to right-camera coordinates; translations are in meters. Calibration can be shared or overridden per frame. Images must already match the trained 378×518 geometry, with intrinsics adjusted by the same resize/crop. An optional right-eye support mask marks valid pixels after image warping.
 
 Set `mano_left_basis` explicitly: `B` for the EgoPro/EgoStandard/GenHumanEgo preparation used here, or the convention of your own assets/data. Right and left hand slots are always ordered `[right, left]`.

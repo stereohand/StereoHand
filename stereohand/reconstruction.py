@@ -200,6 +200,7 @@ def reconstruct(sequence,config,output,model=None):
                 valid_hands=int(sum(v['valid'].sum() for v in hands.frames.values())),
                 mask_step=c.get('mask_step'),mano_step=c.get('mano_step'))
     result['hand_refinement']=refinement
+    result['model_startup']=getattr(model,'startup_timings',None)
     if loop:result.update(loop.summary())
     (out/'results.json').write_text(json.dumps(result,indent=2))
     (out/'SUCCESS.json').write_text(json.dumps(dict(complete=True,**result),indent=2))

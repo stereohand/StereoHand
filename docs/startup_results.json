@@ -1,0 +1,189 @@
+{
+  "baseline_commit": "eafb3332241cd9fdc2c2cc53b2a8862f877175c2",
+  "gpu": "NVIDIA A800-SXM4-80GB",
+  "torch": "2.6.0+cu124",
+  "protocol": {
+    "device_count": 1,
+    "fresh_python_process_per_run": true,
+    "cuda_context_in_model_startup_timer": false,
+    "filesystem_caches_cleared": false,
+    "mask_step": 300000,
+    "mano_step": 180000,
+    "matching": "Pi32",
+    "token_policy": "hand",
+    "timing_note": "First measured cache use and subsequent processes are reported separately. No cold-disk guarantee."
+  },
+  "reference_runs": [
+    {
+      "seconds": 58.11322811059654,
+      "stages": {
+        "construct_and_base_weights": 20.070325585082173,
+        "mask_checkpoints": 10.560204338282347,
+        "mano_module_copy": 0.31672537699341774,
+        "mano_checkpoints_and_audit": 14.679174127057195,
+        "matching_checkpoint_and_audit": 10.169809270650148,
+        "matching_heads_and_transfer": 2.0866388268768787,
+        "backend": "reference",
+        "total_seconds": 58.11314218491316
+      },
+      "gpu": "NVIDIA A800-SXM4-80GB",
+      "torch": "2.6.0+cu124",
+      "parameter_and_buffer_tensors": 3391,
+      "forwards": {},
+      "complete": true
+    },
+    {
+      "seconds": 59.92604446783662,
+      "stages": {
+        "construct_and_base_weights": 18.687733326107264,
+        "mask_checkpoints": 10.32171089015901,
+        "mano_module_copy": 0.3124565538018942,
+        "mano_checkpoints_and_audit": 17.500504802912474,
+        "matching_checkpoint_and_audit": 10.07117398455739,
+        "matching_heads_and_transfer": 2.7503994684666395,
+        "backend": "reference",
+        "total_seconds": 59.925854820758104
+      },
+      "gpu": "NVIDIA A800-SXM4-80GB",
+      "torch": "2.6.0+cu124",
+      "complete": true
+    }
+  ],
+  "packed_cache_runs": [
+    {
+      "seconds": 12.54728083498776,
+      "stages": {
+        "manifest_and_imports": 2.806286547333002,
+        "restore_and_transfer": 9.738790968433022,
+        "backend": "cache",
+        "total_seconds": 12.547221850603819
+      },
+      "gpu": "NVIDIA A800-SXM4-80GB",
+      "torch": "2.6.0+cu124",
+      "parameter_buffer_mismatches": [],
+      "parameter_and_buffer_tensors": 3391,
+      "forwards": {
+        "N16_mano1": {
+          "tensors": 56,
+          "mismatches": []
+        },
+        "N4_mano0": {
+          "tensors": 14,
+          "mismatches": []
+        }
+      },
+      "complete": true
+    },
+    {
+      "seconds": 6.636312957853079,
+      "stages": {
+        "manifest_and_imports": 2.8207991626113653,
+        "restore_and_transfer": 3.8136838879436255,
+        "backend": "cache",
+        "total_seconds": 6.636263744905591
+      },
+      "gpu": "NVIDIA A800-SXM4-80GB",
+      "torch": "2.6.0+cu124",
+      "complete": true
+    },
+    {
+      "seconds": 6.522120574489236,
+      "stages": {
+        "manifest_and_imports": 2.626941116526723,
+        "restore_and_transfer": 3.894578753039241,
+        "backend": "cache",
+        "total_seconds": 6.522073557600379
+      },
+      "gpu": "NVIDIA A800-SXM4-80GB",
+      "torch": "2.6.0+cu124",
+      "complete": true
+    }
+  ],
+  "cache": {
+    "module_bytes": 8077345510,
+    "packed_tensors": 3383,
+    "dtype_storages": 4,
+    "noncontiguous_or_empty_tensors": 8
+  },
+  "repository_tests": {
+    "passed": 34,
+    "failed": 0
+  },
+  "full_sequence_regression": {
+    "npz": {
+      "trajectory.npz": {
+        "arrays": 3,
+        "mismatches": [],
+        "max_abs_error": 0.0,
+        "nan_policy": "equal"
+      },
+      "hands_camera_raw.npz": {
+        "arrays": 17,
+        "mismatches": [],
+        "max_abs_error": 0.0,
+        "nan_policy": "equal"
+      },
+      "hands_world_raw.npz": {
+        "arrays": 11,
+        "mismatches": [],
+        "max_abs_error": 0.0,
+        "nan_policy": "equal"
+      },
+      "hands_camera.npz": {
+        "arrays": 17,
+        "mismatches": [],
+        "max_abs_error": 0.0,
+        "nan_policy": "equal"
+      },
+      "hands_world.npz": {
+        "arrays": 11,
+        "mismatches": [],
+        "max_abs_error": 0.0,
+        "nan_policy": "equal"
+      }
+    },
+    "json": {
+      "poses.json": {
+        "exact": true
+      },
+      "keyframes.json": {
+        "exact": true
+      },
+      "eye_log_scales.json": {
+        "exact": true
+      }
+    },
+    "complete": true,
+    "protocol_and_graph_mismatches": [],
+    "seconds": {
+      "reference": 331.1280504502356,
+      "candidate": 317.57930756546557
+    },
+    "startup": {
+      "manifest_and_imports": 2.095135021954775,
+      "restore_and_transfer": 3.851869063451886,
+      "backend": "cache",
+      "total_seconds": 5.949207380414009
+    },
+    "frames": 150,
+    "profile_wall_seconds": {
+      "total/reconstruction": {
+        "reference": 331.14922108501196,
+        "candidate": 324.62238558009267
+      },
+      "setup/model_load_and_audit": {
+        "reference": 56.24301863275468,
+        "candidate": 5.949260201305151
+      },
+      "tracking/hand_write_npz": {
+        "reference": 0.7759266123175621,
+        "candidate": 9.222943536937237
+      },
+      "tracking/beta_sg5_and_export": {
+        "reference": 1.215466219931841,
+        "candidate": 13.750736624002457
+      }
+    },
+    "timing_note": "Single complete runs, all outputs equal. Export-stage latency increased in the candidate run; model startup improvements are measured separately. Internal reconstruction.seconds excludes final receipt writes and some wrapper overhead; total/reconstruction includes them."
+  }
+}
