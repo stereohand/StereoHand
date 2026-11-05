@@ -49,13 +49,15 @@ class FrozenStereo(nn.Module):
   self.feature_channels=self.model.update_block.disp_head.conv[0].in_channels
  def train(self,mode=True):super().train(False);return self
  @torch.no_grad()
- def _run(self,left,right):
+ def _run(self,left,right,return_geometry=True):
   h,w=left.shape[-2:];ph=(-h)%32;pw=(-w)%32;held={}
-  hook=self.model.update_block.register_forward_hook(lambda m,a,o:held.__setitem__('geo',(o[0][0] if isinstance(o[0],(list,tuple)) else o[0]).detach()))
+  hook=self.model.update_block.register_forward_hook(lambda m,a,o:held.__setitem__('geo',(o[0][0] if isinstance(o[0],(list,tuple)) else o[0]).detach())) if return_geometry else None
   try:
    with torch.autocast('cuda',dtype=torch.float16):
     d=self.model(F.pad(left*255,(0,pw,0,ph)),F.pad(right*255,(0,pw,0,ph)),iters=self.iters,test_mode=True,optimize_build_volume='pytorch1')
-  finally:hook.remove()
+  finally:
+   if hook is not None:hook.remove()
+  if not return_geometry:return d.float()[...,:h,:w],None
   assert held['geo'].ndim==4 and held['geo'].shape[1]==self.feature_channels
   g=F.interpolate(held['geo'].float(),size=(h+ph,w+pw),mode='bilinear',align_corners=False)[...,:h,:w]
   return d.float()[...,:h,:w],g
@@ -64,7 +66,7 @@ class FrozenStereo(nn.Module):
   # Chunk per synchronized pair; never build a stereo volume across time or scenes.
   ds=[];gs=[];cs=[]
   for a,b,vl,vr in zip(left,right,valid_left,valid_right):
-   d,g=self._run(a[None],b[None]);dr,_=self._run(b[None].flip(-1),a[None].flip(-1));dr=dr.flip(-1)
+   d,g=self._run(a[None],b[None]);dr,_=self._run(b[None].flip(-1),a[None].flip(-1),return_geometry=not getattr(self,'skip_reverse_geometry',False));dr=dr.flip(-1)
    h,w=d.shape[-2:];xy=pixel_grid(h,w,d.device)[None];xy=xy.clone();xy[...,0]-=d[:,0]
    diff=(d-sample_pixels(dr,xy,(h,w))).abs();bounds=(xy[...,0]>=0)&(xy[...,0]<=w-1)
    valid=vl[None]&bounds[:,None]&(sample_pixels(vr[None].float(),xy,(h,w))>.999)&torch.isfinite(d)&(d>.1)&(diff<1)

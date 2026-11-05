@@ -50,7 +50,10 @@ def _versions():
 
 def binding(config):
     """Cheap file identity checks replace re-reading gigabytes on every start."""
-    config = {k: v for k, v in config.items() if k != 'inference_cache'}
+    # Restored modules receive these runtime-only options after loading. They
+    # neither select weights nor change the model tensors stored in the cache.
+    config = {k: v for k, v in config.items()
+              if k not in ('inference_cache', 'tracking_acceleration')}
     hand, options = _configs(config)
     paths = [config[k] for k in ('hand_config', 'backbone_config', 'mask_initial',
              'mask_checkpoint', 'mano_initial', 'mano_checkpoint', 'matching_checkpoint') if config.get(k)]

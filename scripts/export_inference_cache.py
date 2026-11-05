@@ -21,7 +21,9 @@ def main():
     c['model'].pop('inference_cache', None)
     torch.set_num_threads(4)
     torch.manual_seed(123)
-    model = SharedHeads(c['model'], device='cpu')
+    # Runtime adapters own private forward closures/CUDA graphs. Serialize the
+    # original frozen modules; configure adapters after restoring the snapshot.
+    model = SharedHeads(dict(c['model'], tracking_acceleration={}), device='cpu')
     packing = pack_storage(model)
     manifest = export(model, c['model'], a.output)
     (Path(a.output)/'PACKING.json').write_text(json.dumps(packing, indent=2))

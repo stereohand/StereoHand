@@ -44,6 +44,14 @@ class StartupCacheTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'config, source asset'):
             cache.restore(SimpleNamespace(startup_timings={}), dict(self.config, mask_step=8), 'cpu')
 
+    def test_runtime_tracking_options_preserve_weight_cache_binding(self):
+        for options in ({}, {'stereo_cache_mib': 512, 'skip_reverse_geometry': True,
+                             'reuse_tap_alignment': True}):
+            restored = SimpleNamespace(startup_timings={})
+            with patch.object(cache, '_prepare_imports'):
+                cache.restore(restored, dict(self.config, tracking_acceleration=options), 'cpu')
+            self.assertEqual(cache.fingerprint(self.model), cache.fingerprint(restored))
+
     def test_replaced_source_checkpoint_is_rejected(self):
         self.weight.write_bytes(b'new weights')
         with self.assertRaisesRegex(ValueError, 'source asset'):

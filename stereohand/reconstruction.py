@@ -222,6 +222,7 @@ def reconstruct(sequence,config,output,model=None):
                 mask_step=c.get('mask_step'),mano_step=c.get('mano_step'))
     result['hand_refinement']=refinement
     result['model_startup']=getattr(model,'startup_timings',None)
+    result['tracking_acceleration']=model.tracking_acceleration_stats()
     if loop:result.update(loop.summary())
     (out/'results.json').write_text(json.dumps(result,indent=2))
     (out/'SUCCESS.json').write_text(json.dumps(dict(complete=True,**result),indent=2))

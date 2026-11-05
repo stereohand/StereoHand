@@ -29,8 +29,13 @@ The fast path checks configuration, asset size/change timestamps, package
 versions, loaded project/upstream Python source content, and cache completeness.
 These file-identity checks detect normal source/checkpoint replacement without
 re-reading all weight bytes. They do not authenticate untrusted artifacts.
-Changed configurations, assets or code produce an explicit rebuild error.
+Changed weight-related model configurations, assets or code produce an explicit rebuild error.
 Export to a new directory after such changes.
+`model.tracking_acceleration` contains runtime-only options and is applied
+after either loading path. Changing its switches or cache capacity starts an
+empty stereo cache without invalidating the model snapshot. Upgrading to the
+tracking-acceleration implementation changes source code and requires one
+fresh export of an older snapshot.
 
 `torch.load(mmap=True, map_location=device)` restores tensor storage directly
 to the requested device without running module constructors. Dynamic MANO

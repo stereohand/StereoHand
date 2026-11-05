@@ -27,6 +27,7 @@ class SharedHeads:
         if config.get('inference_cache'):
             from .startup_cache import restore
             restore(self, config, device)
+            self.configure_tracking_acceleration(config.get('tracking_acceleration', {}))
             self.startup_timings['total_seconds'] = time.perf_counter()-started
             return
         @contextmanager
@@ -111,8 +112,26 @@ class SharedHeads:
         self.pi3.model.conf_head.float()
         print('[shared-heads] Ready: one Pi3, one FFS, two independent trained head branches', flush=True)
         self.device = device
+        self.configure_tracking_acceleration(config.get('tracking_acceleration', {}))
         self.startup_timings['backend'] = 'reference'
         self.startup_timings['total_seconds'] = time.perf_counter()-started
+
+    def configure_tracking_acceleration(self, options):
+        """Runtime-only settings; changing these starts with an empty cache."""
+        from .stereo_feature_cache import StereoFeatureCache
+        if hasattr(self, 'cuda_acceleration'):
+            self.cuda_acceleration.close()
+            del self.cuda_acceleration
+        self.tracking_acceleration = dict(options)
+        self.stereo.skip_reverse_geometry = bool(options.get('skip_reverse_geometry', False))
+        self.stereo_feature_cache = StereoFeatureCache(options.get('stereo_cache_mib', 0))
+        if any(options.get(k, False) for k in ('cuda_rope', 'ffs_cuda_graph')):
+            from .cuda_inference import InferenceAcceleration
+            self.cuda_acceleration = InferenceAcceleration(self, options)
+
+    def tracking_acceleration_stats(self):
+        return dict(options=self.tracking_acceleration, stereo=self.stereo_feature_cache.stats(),
+                    cuda=self.cuda_acceleration.stats() if hasattr(self, 'cuda_acceleration') else {})
 
     @torch.no_grad()
     def infer(self, batch, include_mano=True):
@@ -128,13 +147,14 @@ class SharedHeads:
             raise ValueError('Image size must match trained heads and calibration')
         if h % 14 or w % 14:
             raise ValueError('Pi3 input dimensions must be multiples of 14')
+        if hasattr(self, 'cuda_acceleration'):
+            self.cuda_acceleration.set_image_hw(h, w)
         KL = batch['intrinsics'].reshape(n, 3, 3).float()
         KR = batch['right_intrinsics'].reshape(n, 3, 3).float()
         T = batch['T_right_from_left'].reshape(n, 4, 4).float()
         support = batch.get('right_support')
         support = support.reshape(n, 1, h, w) if support is not None else None
-        lrect, rrect, HL, HR, vl, vr = rectify(left[0], right[0], KL, KR, T, right_support=support)
-        disp, geo, confidence = self.stereo(lrect, rrect, vl, vr)
+        stereo = self.stereo_feature_cache(self.stereo, left[0], right[0], KL, KR, T, support)
         print(f'[shared-infer] stereo complete: {n} synchronized pairs', flush=True)
         # Capture shared decode once; the wrapper extracts the four hand taps.
         saved = {}
@@ -168,14 +188,15 @@ class SharedHeads:
             local_points = torch.cat((raw_points[...,:2]*depth,depth),-1)
             corrected_points, corrected_valid = correct_pointmap_gt_k(local_points,torch.stack((KL,KR),1))
         desc = desc.reshape(n, 2, h, w, -1)
-        xy, rect, valid = correspondence(disp, HL, HR, (h//14, w//14), (h, w))
-        conf = sample_pixels(confidence, rect, (h, w)) * valid.float()
-        aligned_geo = sample_pixels(geo, rect, (h, w))
+        xy, conf, aligned_geo = (stereo[k] for k in ('xy', 'conf', 'aligned_geo'))
+        # The alignment is shared by the independently trained fusion branches.
+        aligned_taps = [sample_pixels(tap[:, :, 1].flatten(0, 1), xy, (h, w))
+                        for tap in taps] if self.tracking_acceleration.get('reuse_tap_alignment', False) else None
         def hand_features(model):
             fused = []
-            for tap, inject in zip(taps, model.stereo_fusion):
+            for index, (tap, inject) in enumerate(zip(taps, model.stereo_fusion)):
                 pl, pr = tap[:, :, 0].flatten(0, 1), tap[:, :, 1].flatten(0, 1)
-                aligned = sample_pixels(pr, xy, (h, w))
+                aligned = aligned_taps[index] if aligned_taps is not None else sample_pixels(pr, xy, (h, w))
                 fused.append(inject(pl, aligned, aligned_geo, conf).reshape(b, n, 2048, h//14, w//14))
             return LingBotMapBackboneOutput(fused[-1], [f.flatten(-2).transpose(-1, -2) for f in fused], 0, None)
         common = {'intrinsics': batch['intrinsics'], 'mano_left_basis_b': batch.get('mano_left_basis_b')}
@@ -186,8 +207,7 @@ class SharedHeads:
                                       use_gt_boxes=True, gt_hand_boxes=masks['pred_hand_boxes'],
                                       gt_hand_valid=valid_hands, **common) if include_mano else {}
         if include_mano:mano['pred_hand_valid'] = mano['geometry_crop_valid'] & valid_hands
-        right_xy, rect_full, valid_full = correspondence(disp, HL, HR, (h, w), (h, w))
-        stereo_conf = sample_pixels(confidence, rect_full, (h, w))[:, 0] * valid_full[:, 0]
+        right_xy, stereo_conf = stereo['right_xy'], stereo['stereo_conf']
         return {'points_gt_k': corrected_points, 'points_gt_k_valid': corrected_valid,
                 'point_correction': 'calibrated K pixel rays, preserve predicted axial Z',
                 'desc': desc, 'desc_conf': desc_conf, 'camera_poses': poses,

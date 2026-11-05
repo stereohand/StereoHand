@@ -60,6 +60,8 @@ Loop retrieval and PnP coverage verification use the accelerated implementation 
 
 Tracking constructs the required matching factors on demand by default (`matching_build: "lazy"`), preserving BA topology and factor order. Coverage counting defaults to PyTorch; `keyframe_coverage_backend: "cuda"` enables the fused CUDA alternative. See [matching acceleration and validation](docs/MATCHING_ACCELERATION.md).
 
+Tracking inference reuses per-frame stereo measurements across tracking and loop windows with a bounded 512 MiB GPU cache. The example config also skips unused reverse-stereo geometry, shares right-feature alignment between Mask and MANO, and enables exact RoPE CUDA kernels plus FFS CUDA Graph replay. Pi3 still jointly decodes each window. Re-export an existing startup cache once after upgrading. See [tracking inference acceleration](docs/TRACKING_ACCELERATION.md).
+
 Supply a sequence JSON following [sequence.example.json](configs/sequence.example.json): synchronized RGB image paths, timestamps, left/right intrinsics and `T_right_from_left`. The transform maps left-camera coordinates to right-camera coordinates; translations are in meters. Calibration can be shared or overridden per frame. Images must already match the trained 378×518 geometry, with intrinsics adjusted by the same resize/crop. An optional right-eye support mask marks valid pixels after image warping.
 
 Set `mano_left_basis` explicitly: `B` for the EgoPro/EgoStandard/GenHumanEgo preparation used here, or the convention of your own assets/data. Right and left hand slots are always ordered `[right, left]`.

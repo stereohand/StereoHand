@@ -3,6 +3,13 @@
   "keyframe_coverage_backend": "torch",
   "model": {
     "inference_cache": null,
+    "tracking_acceleration": {
+      "stereo_cache_mib": 512,
+      "skip_reverse_geometry": true,
+      "reuse_tap_alignment": true,
+      "cuda_rope": true,
+      "ffs_cuda_graph": true
+    },
     "hand": {
       "wilor_root": "${STEREOHAND_ASSETS}/WiLoR",
       "model_variant": "mutual_joint_fusion",
