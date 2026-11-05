@@ -24,7 +24,12 @@ def evaluate(root,inputs_path,trajectory_path,render_images=True):
     from stereohand.visualization import project,mesh,draw_joints,EDGES
     root=Path(root);web=root/'web';web.mkdir(exist_ok=True);(web/'frames').mkdir(exist_ok=True)
     inp=np.load(inputs_path);poses=np.load(trajectory_path)['camera_to_world'];aligned,R,t=align_pose(poses,inp['gt_c2w'])
-    predictions={c:np.load(root/c/'hands_camera.npz') for c in CASES}
+    # Cache only renderer/scoring arrays: NPZ indexing otherwise re-decompresses
+    # a whole sequence on every frame and repeatedly reads remote storage.
+    predictions={}
+    for case in CASES:
+        with np.load(root/case/'hands_camera.npz') as archive:
+            predictions[case]={key:archive[key] for key in ('joints','vertices','valid','faces','betas')}
     gt=inp['gt'];gv=inp['gt_valid'];ts=inp['timestamps'];common=gv.copy();n=len(ts)
     for p in predictions.values():common&=p['valid']&np.isfinite(p['joints']).all((2,3))
     dt=np.diff(ts);triples=common[:-2]&common[1:-1]&common[2:]
