@@ -1,4 +1,6 @@
 {
+  "matching_build": "lazy",
+  "keyframe_coverage_backend": "torch",
   "model": {
     "inference_cache": null,
     "hand": {

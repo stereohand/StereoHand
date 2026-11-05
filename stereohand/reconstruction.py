@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 from .hand_results import HandResults,MotionScores
 from .slam.shared_heads import SharedHeads
 from .slam.factors import build_factors
+from .slam.factor_cache import build_tracking_factors
 from .slam.settings import BASE,base_keep,gate_key
 from .slam.dense_rig import Factor,solve
 from .slam.pose_store import PoseStore,commit_or_fallback
@@ -25,6 +26,8 @@ def reconstruct(sequence,config,output,model=None):
     ba_backend=config.get('ba_backend','cuda')
     local_backend=config.get('local_ba_backend',ba_backend)
     global_policy=config.get('global_ba_policy','keyframe')
+    matching_build=config.get('matching_build','lazy')
+    if matching_build not in ('eager','lazy'):raise ValueError('Unknown matching_build')
     if global_policy not in ('keyframe','window_or_loop'):raise ValueError('Unknown global_ba_policy')
     if ba_backend=='cuda':
         from .slam.cuda_ba import extension
@@ -43,7 +46,11 @@ def reconstruct(sequence,config,output,model=None):
     keys={0}
     assert 0<a.keyframe_threshold<1
     from .slam.history_keyframes import OnlineKeyframes
-    selector=OnlineKeyframes(c,a.keyframe_threshold)
+    coverage_backend=config.get('keyframe_coverage_backend','torch')
+    if coverage_backend=='cuda':
+        from .slam.cuda_coverage import extension as coverage_extension
+        coverage_extension()
+    selector=OnlineKeyframes(dict(c,keyframe_coverage_backend=coverage_backend),a.keyframe_threshold)
     frozen=torch.load(config['motion_cache'],map_location='cpu',weights_only=True) if config.get('motion_cache') else None
     maps=MotionScores(selector.masks,frozen)
     spec=dict(BASE,hand=False)
@@ -84,8 +91,15 @@ def reconstruct(sequence,config,output,model=None):
         tic=time.monotonic()
         # V1 does not add a confidence weight to BA observations.
         C=torch.ones((n,2,h,w),device='cuda')
-        with torch.no_grad():batch=build_factors(stub,pred,C,data['right_support'][0,:,0],canonical)
-        decisions=selector.decide(ids,pred,data,batch,spec,nh=nh)
+        if matching_build=='lazy':
+            batch,decisions,matching_stats=build_tracking_factors(
+                stub,pred,C,data['right_support'][0,:,0],canonical,selector,data,spec,nh,a.n_his>1)
+        else:
+            with torch.no_grad():batch=build_factors(stub,pred,C,data['right_support'][0,:,0],canonical)
+            decisions=selector.decide(ids,pred,data,batch,spec,nh=nh)
+            matching_stats=dict(candidate_directed_factors=len(stub['factors']),
+                                built_directed_factors=len(stub['factors']),
+                                search_calls=2*len(stub['factors']))
         selected={d['frame'] for d in decisions if d['is_keyframe']};keys.update(selected)
         # Global matching uses full inference IDs; local BA keeps only ref+new.
         full_ids=ids[:];local_indices=[0]+list(range(nh,n));local_index={v:i for i,v in enumerate(local_indices)}
@@ -170,6 +184,8 @@ def reconstruct(sequence,config,output,model=None):
         rec['global_applied']=sum(g.get('applied',False) for g in global_rows)
         rec['selected_keyframes']=sorted(selected)
         rec['keyframe_decisions']=decisions
+        rec['matching_build']=matching_build
+        rec['matching_statistics']=matching_stats
         rec['factor_pairs']=[[f.source,f.target,len(f.data)] for f in factors]
         rec.update(window=wi,frame_indices=ids,used_pred_pose=fallback,observations=count,factors_sha256=fingerprint.hexdigest() if config.get('audit_factor_hashes',False) else None)
         receipts.append(rec)
@@ -192,6 +208,11 @@ def reconstruct(sequence,config,output,model=None):
         from .refinement.cli import refine_in_place
         refinement=refine_in_place(out,poses,model.mano.cfg.mano_model_path,model.mano.cfg.wilor_root,sequence.basis)
     result=dict(frames=len(sequence),keyframes=len(keys),N_his=a.n_his,N_new=a.n_new,loop=a.loop,
+                matching_build=matching_build,
+                keyframe_coverage_backend=coverage_backend,
+                matching_candidate_factors=sum(r['matching_statistics']['candidate_directed_factors'] for r in receipts),
+                matching_built_factors=sum(r['matching_statistics']['built_directed_factors'] for r in receipts),
+                matching_search_calls=sum(r['matching_statistics']['search_calls'] for r in receipts),
                 ba_backend=ba_backend,local_ba_backend=local_backend,global_ba_policy=global_policy,
                 global_calls=len(global_rows),global_applied=sum(g.get('applied',False) for g in global_rows),
                 graph_edges=len(graph.edges),accepted_windows=sum(not r['used_pred_pose'] for r in receipts),

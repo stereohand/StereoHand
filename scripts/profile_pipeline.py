@@ -98,6 +98,9 @@ def main():
     p.add_argument('--output', required=True)
     p.add_argument('--frames', type=int)
     p.add_argument('--no-refinement', action='store_true')
+    p.add_argument('--audit-factor-hashes', action='store_true')
+    p.add_argument('--matching-build', choices=['eager', 'lazy'])
+    p.add_argument('--coverage-backend', choices=['torch', 'cuda'])
     a = p.parse_args()
     from stereohand.cli import load_config, make_sequence
     from stereohand.slam.cuda_ba import extension
@@ -112,7 +115,11 @@ def main():
 
     c = load_config(a.config)
     c.update(ba_backend='cuda', local_ba_backend='cuda', global_ba_policy='keyframe',
-             audit_factor_hashes=False)
+             audit_factor_hashes=a.audit_factor_hashes)
+    if a.matching_build:
+        c['matching_build'] = a.matching_build
+    if a.coverage_backend:
+        c['keyframe_coverage_backend'] = a.coverage_backend
     c['hand_refinement'] = not a.no_refinement
     out = Path(a.output)
     if out.exists():
@@ -175,6 +182,11 @@ def main():
     t.replace(reconstruction, 'build_factors', factors.build_factors)
     for name in ('search', 'prepare', 'stereo_gate', 'background_masks'):
         t.wrap(factors, name, name, gpu=True)
+    if hasattr(reconstruction, 'build_tracking_factors'):
+        from stereohand.slam import factor_cache
+        t.wrap(reconstruction, 'build_tracking_factors', 'tracking_build_and_selection')
+        for name in ('search', 'prepare', 'stereo_gate', 'background_masks'):
+            t.wrap(factor_cache, name, name, gpu=True)
     t.wrap(OnlineKeyframes, 'decide', 'keyframe_selection')
     t.wrap(HandResults, 'add', 'hand_export_to_cpu')
     t.wrap(HandResults, 'export', 'hand_write_npz')
@@ -187,6 +199,9 @@ def main():
             result = reconstruction.reconstruct(sequence, c, out)
         report = dict(t.report(), reconstruction=result, gpu=torch.cuda.get_device_name(),
                       torch_version=torch.__version__, frames=len(sequence))
+        report['timing_note'] += (' In lazy matching mode, keyframe_selection includes '
+            'on-demand factor builds; tracking_build_and_selection covers the full '
+            'tracking matching stage. factor_build remains the eager/loop builder.')
         (out/'PROFILE.json').write_text(json.dumps(report, indent=2))
         print('PROFILE_COMPLETE', out/'PROFILE.json', flush=True)
     finally:
