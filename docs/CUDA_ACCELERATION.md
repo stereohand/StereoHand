@@ -1,8 +1,8 @@
-# StereoHand VSLAM acceleration candidate
+# StereoHand VSLAM acceleration
 
-This independent checkout starts from the released StereoHand integration. The
-original release tree and historical results are preserved. `ACCEL_BASELINE.json`
-records the source snapshot. No model checkpoint, matching search radius,
+[Current per-stage profile and next optimization targets](PIPELINE_PROFILE.md).
+
+The CUDA backend accelerates the released StereoHand integration. No model checkpoint, matching search radius,
 confidence gate, keyframe threshold or observation subsampling is changed.
 
 ## Runtime options
@@ -65,7 +65,7 @@ anchors, disconnected components, cheirality, cache budgets and loop rollback.
 `scripts/benchmark_accel.py` supports capturing a real first-window problem,
 replaying both solvers on identical factors, full-sequence execution and scoring
 against an existing trajectory. The checkpoint/input configuration is external;
-no credentials or weights are included in this candidate.
+weights and dataset paths are supplied through the reconstruction configuration.
 
 The first real EgoPro replay contains 10,742,479 observations. Three synchronized
 repeats gave reference median 3.1564 s and CUDA median 0.07787 s (40.53x). Maximum

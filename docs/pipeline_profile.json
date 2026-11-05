@@ -1,0 +1,400 @@
+{
+  "frames": 150,
+  "gpu": "NVIDIA A800-SXM4-80GB",
+  "total_seconds": 331.1280504502356,
+  "disjoint_wall_seconds": {
+    "model_load_and_audit": 56.24301863275468,
+    "SALAD_load": 1.708976686000824,
+    "input_batch_tracking": 3.8512928038835526,
+    "tracking_inference": 44.841987950727344,
+    "tracking_matching_and_selection": 124.21129662543535,
+    "local_BA": 1.393427586182952,
+    "global_BA": 16.54350554384291,
+    "loop_proposals": 79.22110736183822,
+    "hand_copy_to_cpu": 0.13292309269309044,
+    "raw_hand_export": 0.7759266123175621,
+    "beta_sg5_and_export": 1.215466219931841,
+    "remaining": 0.9891213346272707
+  },
+  "tracking_input_visits": 183,
+  "loop_input_visits": 245,
+  "unique_input_pairs": 150,
+  "raw_hand_max_delta": 0.0,
+  "hand_validity_equal": true,
+  "trajectory_max_element_delta": 0.0,
+  "keyframes_unchanged": true,
+  "profiling_overhead_included": true,
+  "hand_refinement_included": true,
+  "rendering_included": false,
+  "wall_inclusive": {
+    "loop/PnP_verification": {
+      "calls": 183,
+      "seconds": 8.763277919963002,
+      "mean_ms": 47.886764589961764,
+      "max_ms": 326.91291347146034
+    },
+    "loop/SALAD_retrieval": {
+      "calls": 74,
+      "seconds": 0.7504778262227774,
+      "mean_ms": 10.141592246253747,
+      "max_ms": 11.982696130871773
+    },
+    "loop/factor_build": {
+      "calls": 62,
+      "seconds": 24.851489927619696,
+      "mean_ms": 400.83048270354345,
+      "max_ms": 487.39149048924446
+    },
+    "loop/inference": {
+      "calls": 62,
+      "seconds": 41.281258292496204,
+      "mean_ms": 665.8267466531646,
+      "max_ms": 755.1850937306881
+    },
+    "loop/input_batch": {
+      "calls": 62,
+      "seconds": 0.0593204740434885,
+      "mean_ms": 0.9567818394111048,
+      "max_ms": 1.5304740518331528
+    },
+    "loop/proposal": {
+      "calls": 74,
+      "seconds": 79.22110736183822,
+      "mean_ms": 1070.5555048897056,
+      "max_ms": 2073.5463704913855
+    },
+    "setup/model_load_and_audit": {
+      "calls": 1,
+      "seconds": 56.24301863275468,
+      "mean_ms": 56243.01863275468,
+      "max_ms": 56243.01863275468
+    },
+    "setup/sequence": {
+      "calls": 1,
+      "seconds": 0.4520060885697603,
+      "mean_ms": 452.0060885697603,
+      "max_ms": 452.0060885697603
+    },
+    "total/reconstruction": {
+      "calls": 1,
+      "seconds": 331.14922108501196,
+      "mean_ms": 331149.22108501196,
+      "max_ms": 331149.22108501196
+    },
+    "tracking/SALAD_load": {
+      "calls": 1,
+      "seconds": 1.708976686000824,
+      "mean_ms": 1708.976686000824,
+      "max_ms": 1708.976686000824
+    },
+    "tracking/SALAD_retrieval": {
+      "calls": 1,
+      "seconds": 0.013866517692804337,
+      "mean_ms": 13.866517692804337,
+      "max_ms": 13.866517692804337
+    },
+    "tracking/beta_sg5_and_export": {
+      "calls": 1,
+      "seconds": 1.215466219931841,
+      "mean_ms": 1215.466219931841,
+      "max_ms": 1215.466219931841
+    },
+    "tracking/factor_build": {
+      "calls": 12,
+      "seconds": 122.97509522736073,
+      "mean_ms": 10247.92460228006,
+      "max_ms": 12031.018994748592
+    },
+    "tracking/hand_export_to_cpu": {
+      "calls": 12,
+      "seconds": 0.13292309269309044,
+      "mean_ms": 11.07692439109087,
+      "max_ms": 15.026880428195
+    },
+    "tracking/hand_write_npz": {
+      "calls": 1,
+      "seconds": 0.7759266123175621,
+      "mean_ms": 775.9266123175621,
+      "max_ms": 775.9266123175621
+    },
+    "tracking/inference": {
+      "calls": 12,
+      "seconds": 44.810208389535546,
+      "mean_ms": 3734.1840324612954,
+      "max_ms": 8376.558756455779
+    },
+    "tracking/input_batch": {
+      "calls": 12,
+      "seconds": 3.8512928038835526,
+      "mean_ms": 320.94106699029606,
+      "max_ms": 388.83415050804615
+    },
+    "tracking/keyframe_selection": {
+      "calls": 12,
+      "seconds": 0.3624210190027952,
+      "mean_ms": 30.201751583566267,
+      "max_ms": 40.50740227103233
+    }
+  },
+  "cuda_event_inclusive": {
+    "loop/FFS": {
+      "calls": 62,
+      "seconds": 24.273897338867187,
+      "mean_ms": 391.5144732075353,
+      "max_ms": 473.6283874511719
+    },
+    "loop/FFS_single_direction": {
+      "calls": 490,
+      "seconds": 24.050653427124008,
+      "mean_ms": 49.0829661778041,
+      "max_ms": 64.42483520507812
+    },
+    "loop/Pi3": {
+      "calls": 62,
+      "seconds": 9.802258178710938,
+      "mean_ms": 158.10093836630546,
+      "max_ms": 167.3345947265625
+    },
+    "loop/Pi3_encoder": {
+      "calls": 62,
+      "seconds": 2.1211244239807123,
+      "mean_ms": 34.211684257753426,
+      "max_ms": 35.07078552246094
+    },
+    "loop/Pi3_joint_decoder": {
+      "calls": 62,
+      "seconds": 7.634516586303711,
+      "mean_ms": 123.13736429522115,
+      "max_ms": 131.9837188720703
+    },
+    "loop/background_masks": {
+      "calls": 62,
+      "seconds": 0.09351366388797759,
+      "mean_ms": 1.5082849014189934,
+      "max_ms": 3.1336960792541504
+    },
+    "loop/camera_decoder": {
+      "calls": 62,
+      "seconds": 0.7564718046188353,
+      "mean_ms": 12.201158139013474,
+      "max_ms": 14.552800178527832
+    },
+    "loop/camera_head": {
+      "calls": 62,
+      "seconds": 0.07285190379619597,
+      "mean_ms": 1.1750307063902576,
+      "max_ms": 1.465791940689087
+    },
+    "loop/correspondence": {
+      "calls": 124,
+      "seconds": 0.18269072020053867,
+      "mean_ms": 1.4733122596817634,
+      "max_ms": 2.6698880195617676
+    },
+    "loop/mask_head_branch": {
+      "calls": 62,
+      "seconds": 1.2279580135345456,
+      "mean_ms": 19.805774411847512,
+      "max_ms": 22.4487361907959
+    },
+    "loop/mask_stereo_fusion": {
+      "calls": 248,
+      "seconds": 1.3907859559059148,
+      "mean_ms": 5.608007886717398,
+      "max_ms": 5.6651201248168945
+    },
+    "loop/matching_decoder": {
+      "calls": 62,
+      "seconds": 0.7564609909057614,
+      "mean_ms": 12.200983724286473,
+      "max_ms": 13.563872337341309
+    },
+    "loop/matching_head": {
+      "calls": 62,
+      "seconds": 1.3408895072937017,
+      "mean_ms": 21.627250117640347,
+      "max_ms": 22.102272033691406
+    },
+    "loop/point_decoder": {
+      "calls": 62,
+      "seconds": 0.755658910751343,
+      "mean_ms": 12.188046947602306,
+      "max_ms": 13.8471040725708
+    },
+    "loop/point_head": {
+      "calls": 62,
+      "seconds": 0.038705599963665016,
+      "mean_ms": 0.6242838703816938,
+      "max_ms": 0.6379520297050476
+    },
+    "loop/prepare": {
+      "calls": 62,
+      "seconds": 0.036207936108112335,
+      "mean_ms": 0.5839989694856829,
+      "max_ms": 0.6116799712181091
+    },
+    "loop/rectify": {
+      "calls": 62,
+      "seconds": 0.14802620863914495,
+      "mean_ms": 2.3875194941797573,
+      "max_ms": 4.492127895355225
+    },
+    "loop/search": {
+      "calls": 2444,
+      "seconds": 19.45219383001327,
+      "mean_ms": 7.959162778237836,
+      "max_ms": 11.128640174865723
+    },
+    "loop/stereo_gate": {
+      "calls": 366,
+      "seconds": 0.5015766081809998,
+      "mean_ms": 1.3704278912049175,
+      "max_ms": 2.210752010345459
+    },
+    "tracking/FFS": {
+      "calls": 12,
+      "seconds": 22.631114746093754,
+      "mean_ms": 1885.9262288411462,
+      "max_ms": 5928.259765625
+    },
+    "tracking/FFS_single_direction": {
+      "calls": 366,
+      "seconds": 22.450582267761227,
+      "mean_ms": 61.34038870973013,
+      "max_ms": 4561.63134765625
+    },
+    "tracking/Pi3": {
+      "calls": 12,
+      "seconds": 10.050412506103514,
+      "mean_ms": 837.5343755086261,
+      "max_ms": 885.2561645507812
+    },
+    "tracking/Pi3_encoder": {
+      "calls": 12,
+      "seconds": 1.5292034149169924,
+      "mean_ms": 127.43361790974937,
+      "max_ms": 175.18234252929688
+    },
+    "tracking/Pi3_joint_decoder": {
+      "calls": 12,
+      "seconds": 8.490059906005857,
+      "mean_ms": 707.5049921671548,
+      "max_ms": 754.0487060546875
+    },
+    "tracking/background_masks": {
+      "calls": 12,
+      "seconds": 0.0678045756816864,
+      "mean_ms": 5.650381306807199,
+      "max_ms": 7.532159805297852
+    },
+    "tracking/camera_decoder": {
+      "calls": 12,
+      "seconds": 0.4751369361877442,
+      "mean_ms": 39.59474468231202,
+      "max_ms": 41.759521484375
+    },
+    "tracking/camera_head": {
+      "calls": 12,
+      "seconds": 0.5921162000894548,
+      "mean_ms": 49.34301667412123,
+      "max_ms": 569.6757202148438
+    },
+    "tracking/correspondence": {
+      "calls": 24,
+      "seconds": 0.05723699164390563,
+      "mean_ms": 2.3848746518294015,
+      "max_ms": 3.4644479751586914
+    },
+    "tracking/mano_head_branch": {
+      "calls": 12,
+      "seconds": 6.964819366455079,
+      "mean_ms": 580.4016138712566,
+      "max_ms": 607.3431396484375
+    },
+    "tracking/mano_stereo_fusion": {
+      "calls": 48,
+      "seconds": 0.4226313610076905,
+      "mean_ms": 8.804820020993551,
+      "max_ms": 9.021951675415039
+    },
+    "tracking/mask_head_branch": {
+      "calls": 12,
+      "seconds": 0.8063318367004394,
+      "mean_ms": 67.19431972503662,
+      "max_ms": 71.09075164794922
+    },
+    "tracking/mask_stereo_fusion": {
+      "calls": 48,
+      "seconds": 0.43046771287918095,
+      "mean_ms": 8.968077351649603,
+      "max_ms": 16.22185516357422
+    },
+    "tracking/matching_decoder": {
+      "calls": 12,
+      "seconds": 0.4782329273223876,
+      "mean_ms": 39.852743943532296,
+      "max_ms": 42.26908874511719
+    },
+    "tracking/matching_head": {
+      "calls": 12,
+      "seconds": 0.984430850982666,
+      "mean_ms": 82.0359042485555,
+      "max_ms": 86.42752075195312
+    },
+    "tracking/point_decoder": {
+      "calls": 12,
+      "seconds": 0.47614845085144036,
+      "mean_ms": 39.67903757095336,
+      "max_ms": 42.025630950927734
+    },
+    "tracking/point_head": {
+      "calls": 12,
+      "seconds": 0.027450815558433532,
+      "mean_ms": 2.2875679632027945,
+      "max_ms": 2.4019839763641357
+    },
+    "tracking/prepare": {
+      "calls": 12,
+      "seconds": 0.024575040221214293,
+      "mean_ms": 2.0479200184345245,
+      "max_ms": 2.1504321098327637
+    },
+    "tracking/rectify": {
+      "calls": 12,
+      "seconds": 0.20353577423095706,
+      "mean_ms": 16.96131451924642,
+      "max_ms": 144.67526245117188
+    },
+    "tracking/search": {
+      "calls": 11348,
+      "seconds": 102.75511670803988,
+      "mean_ms": 9.0549098262284,
+      "max_ms": 799.5637817382812
+    },
+    "tracking/stereo_gate": {
+      "calls": 2654,
+      "seconds": 3.4755555526018114,
+      "mean_ms": 1.3095537123593863,
+      "max_ms": 3.474976062774658
+    }
+  },
+  "ba_extension_compilation_included": false,
+  "first_use_warmup_included": true,
+  "source_commit": "75dcde199f8d21c7288f676a67a155d074873e04",
+  "date": "2026-11-05",
+  "job_id": "sh-vslam-prof-1105",
+  "job_status": "Succeeded",
+  "scene": "EgoPro/01d27f3f-756a-4751-a52c-15904aa129c1",
+  "image_hw": [
+    378,
+    518
+  ],
+  "N_his": 3,
+  "N_new": 13,
+  "mask_step": 300000,
+  "mano_step": 180000,
+  "matching_checkpoint": "pi32",
+  "ate_se3_rmse_cm": 1.7941803462550063,
+  "rpe_translation_rmse_cm": 0.7400749393694738,
+  "cuda_event_note": "Inclusive stream elapsed times, including launch/idle gaps; nested values must not be added to parent totals."
+}
