@@ -30,13 +30,15 @@ git clone https://github.com/cskrren/StereoHand.git
 cd StereoHand
 pip install numpy==1.26.4
 pip install --no-build-isolation chumpy==0.70
-pip install -e '.[test]'
+pip install -e '.[cuda,test]'
 python -m unittest discover -s tests -v
 ```
 
 Validated runtime: Python 3.11, PyTorch 2.6.0, torchvision 0.21.0, NumPy 1.26.4, OpenCV 4.11.0 and Triton 3.2.0.
 
 Dense matching uses Triton, included with Linux CUDA PyTorch. The model runtime also uses the source trees and assets listed in [ASSETS.md](docs/ASSETS.md). Prepared object-storage datasets require `pip install -e '.[cloud]'`; local image sequences do not.
+
+Local and global rig BA use the fused CUDA backend by default. Install a CUDA toolkit with `nvcc` compatible with PyTorch; the extension builds on first use. Set both `ba_backend` and `local_ba_backend` to `torch` to use the reference GPU solver. See [CUDA acceleration and measured results](docs/CUDA_ACCELERATION.md).
 
 ## Reconstruct hands and camera motion
 

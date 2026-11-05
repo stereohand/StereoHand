@@ -89,7 +89,7 @@ class SharedHeads:
         self.device = device
 
     @torch.no_grad()
-    def infer(self, batch):
+    def infer(self, batch, include_mano=True):
         from stereohand.geometry import rectify, correspondence, sample_pixels
         from infinihand.models.lingbotmap_hand_v6 import LingBotMapHand, LingBotMapBackboneOutput
         left, right = batch['images'], batch['right_images']
@@ -158,8 +158,8 @@ class SharedHeads:
         # Legacy argument names; the supplied boxes are model predictions only.
         mano = LingBotMapHand.forward(self.mano, left, backbone_output=hand_features(self.mano), heads='mano',
                                       use_gt_boxes=True, gt_hand_boxes=masks['pred_hand_boxes'],
-                                      gt_hand_valid=valid_hands, **common)
-        mano['pred_hand_valid'] = mano['geometry_crop_valid'] & valid_hands
+                                      gt_hand_valid=valid_hands, **common) if include_mano else {}
+        if include_mano:mano['pred_hand_valid'] = mano['geometry_crop_valid'] & valid_hands
         right_xy, rect_full, valid_full = correspondence(disp, HL, HR, (h, w), (h, w))
         stereo_conf = sample_pixels(confidence, rect_full, (h, w))[:, 0] * valid_full[:, 0]
         return {'points_gt_k': corrected_points, 'points_gt_k_valid': corrected_valid,

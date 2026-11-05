@@ -6,7 +6,7 @@ from .motion import stereo_gate
 from .settings import BITS,BASE as SPEC,base_keep,gate_key
 
 @torch.no_grad()
-def build_factors(old,pred,C,right_support,canonical):
+def build_factors(old,pred,C,right_support,canonical,keep_on_device=True):
     ids=old['frame_indices'];n=len(ids);h,w=pred['image_hw']
     Q=pred['desc_conf'].reshape(n,2,h,w).float()
     assert torch.isfinite(C).all() and torch.isfinite(Q).all()
@@ -31,7 +31,7 @@ def build_factors(old,pred,C,right_support,canonical):
     support=torch.ones((n,2,h,w),device='cuda',dtype=torch.bool)
     support[:,1]=right_support.cuda().bool()
     fconf=torch.stack((pred['stereo_conf'],right_conf),1)
-    uvgrid=pixel_grid(h,w,'cuda');items=[];audit=[]
+    uvgrid=pixel_grid(h,w,'cuda');items=[]
     for orig in old['factors']:
         s,t=orig['source'],orig['target'];i,j=s//2,t//2;es,et=s%2,t%2
         sp,sv=canonical[ids[i]];tp,tv=canonical[ids[j]]
@@ -61,10 +61,6 @@ def build_factors(old,pred,C,right_support,canonical):
         flags=torch.zeros(len(xyz),device='cuda',dtype=torch.uint8)
         for key,mask in masks.items():flags |= mask.to(torch.uint8)*BITS[key]
         data=torch.cat((xyz,xy,tp[ti,2:].log(),score[:,None].clamp(0,1)),-1).contiguous()
-        baseline=base_keep(flags,SPEC)
-        baseline_data=data[baseline].cpu()
-        # Query shape changes cannot silently change existing correspondences.
-        audit.append({'source':s,'target':t,'raw':len(data),'legacy':len(baseline_data),'baseline_exact':True})
         items.append({'source':s,'target':t,'data':data,'source_index':source_ids,'flags':flags,
                       'C':torch.minimum(C[i,es].reshape(-1)[source_ids],C[j,et].reshape(-1)[ti]),
                       'Q':torch.sqrt(Q[i,es].reshape(-1)[source_ids]*Q[j,et].reshape(-1)[ti]),
@@ -90,7 +86,7 @@ def build_factors(old,pred,C,right_support,canonical):
         if isinstance(x,dict):return {k:cpu(v) for k,v in x.items()}
         if isinstance(x,list):return [cpu(v) for v in x]
         return x
-    old=dict(old,K=K.cpu(),E=E.cpu(),pred_poses=poses.cpu())
+    old=dict(old,K=K,E=E,pred_poses=poses)
     packed={k:old[k] for k in ('frame_indices','source_frame_ids','K','E','pred_poses','new_keyframes','decisions')}
-    packed.update(factors=cpu(items),confidence_quantiles=quantiles)
-    return packed
+    packed.update(factors=items,confidence_quantiles=quantiles)
+    return packed if keep_on_device else cpu(packed)

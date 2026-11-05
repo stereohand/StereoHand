@@ -178,10 +178,12 @@ class BatchIntegrationTests(unittest.TestCase):
             return batch
         closure.sequence = SimpleNamespace(batch=lambda ids: {'ids':torch.tensor([ids]),'source_frame_ids':torch.tensor([ids]),'right_support':torch.ones(1,len(ids),1,h,w)})
         calls = []
-        def infer(batch):
+        def infer(batch,include_mano=True):
+            self.assertFalse(include_mano)
             calls.append(batch['ids'].tolist())
             return {'image_hw': (h, w), 'provenance': {'observed_decode_calls': 1}}
-        def build(stub, pred, confidence, support, fresh):
+        def build(stub, pred, confidence, support, fresh, keep_on_device=True):
+            self.assertFalse(keep_on_device)
             self.assertIsNot(fresh, closure.canonical)
             fresh[999] = 'temporary geometry'
             factors = []

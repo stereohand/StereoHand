@@ -7,6 +7,7 @@ pointmap log-scale. Known stereo baseline fixes metric scale. No per-pixel XYZ
 optimization, no SciPy, no 128-point budget, no target FFS-consistency gate.
 """
 import time
+import os
 from dataclasses import dataclass
 import torch
 
@@ -63,8 +64,13 @@ def robust_cost(r,w,huber=True):
 
 
 @torch.no_grad()
-def solve(T,scale,K,E,factors,active_frames=None,max_iters=15,stop_relative=True,huber=True):
+def solve(T,scale,K,E,factors,active_frames=None,max_iters=15,stop_relative=True,huber=True,backend=None):
     """All retained dense observations contribute; one pose anchor/component."""
+    backend=backend or os.environ.get('STEREOHAND_BA_BACKEND','torch')
+    if backend not in ('torch','cuda'):raise ValueError('Unknown BA backend: '+backend)
+    if backend=='torch':
+        from .dense_rig_reference import solve as reference
+        return reference(T,scale,K,E,factors,active_frames,max_iters,stop_relative,huber)
     begin=time.monotonic();T=T.clone();scale=scale.clone()
     active=set(range(len(T))) if active_frames is None else set(active_frames)
     factors=[f for f in factors if f.source//2 in active or f.target//2 in active]
@@ -83,41 +89,31 @@ def solve(T,scale,K,E,factors,active_frames=None,max_iters=15,stop_relative=True
         if not comp&fixed:fixed.add(min(comp))
     pids=sorted((participating&active)-fixed);sids=sorted({v for f in factors for v in (f.source,f.target) if v//2 in active})
     pi={i:6*n for n,i in enumerate(pids)};si={v:6*len(pids)+n for n,v in enumerate(sids)};dim=6*len(pids)+len(sids)
-    packed=[]
-    for f in factors:
-        original=[];cols=[]
-        for side,fr in enumerate((f.source//2,f.target//2)):
-            if fr in pi:original+=list(range(side*6,side*6+6));cols+=list(range(pi[fr],pi[fr]+6))
-        for src,v in ((12,f.source),(13,f.target)):
-            if v in si:original.append(src);cols.append(si[v])
-        # Same-time stereo has cancelling pose columns; merge duplicates.
-        unique=sorted(set(cols));mapping=torch.zeros(14,len(unique),device=T.device,dtype=T.dtype)
-        for a,b in zip(original,cols):mapping[a,unique.index(b)]+=1
-        packed.append((f,torch.tensor(unique,device=T.device),mapping))
+    from .cuda_ba import CudaNormalEquations
+    normal=CudaNormalEquations(factors,pi,si,dim,T.device)
+    pose_frames=torch.tensor(pids,device=T.device,dtype=torch.long)
+    scale_views=torch.tensor(sids,device=T.device,dtype=torch.long)
     def cost(t,a):
-        c=T.new_zeros((),dtype=torch.float64);bad=0
-        for f,_,_ in packed:
-            r,ok=linearize(t,a,K,E,f,False);c+=robust_cost(r,f.data[:,6],huber).double();bad+=(~ok).sum()
-        return float(c),int(bad)
+        return normal.cost(t,a,K,E,huber)
     current,bad=cost(T,scale);initial=current;history=[{'iteration':0,'cost':current}];lam=1e-3;converged=False;accepted_steps=0
     for it in range(max_iters):
-        H=torch.zeros(dim,dim,device=T.device,dtype=torch.float64);g=torch.zeros(dim,device=T.device,dtype=torch.float64)
-        for f,cols,mapping in packed:
-            r,J,ok=linearize(T,scale,K,E,f)
-            # Invalid input factors are already removed at construction.
-            robust=torch.minimum(torch.ones_like(r),1.345/r.abs().clamp_min(1e-12)) if huber else torch.ones_like(r)
-            w=(f.data[:,6,None]*robust).sqrt()
-            J=(J@mapping*w[:,:,None]).reshape(-1,len(cols)).double();rr=(r*w).reshape(-1).double()
-            H[cols[:,None],cols[None,:]]+=J.T@J;g[cols]+=J.T@rr
+        H,g=normal.normal(T,scale,K,E,huber)
         accepted=False;step_norm=0.
         for trial in range(6):
-            delta=torch.linalg.solve(H+torch.diag(H.diag().clamp_min(1.)*lam),-g).to(T.dtype)
+            # No host synchronization inside the dense solve. Invalid solutions
+            # are still rejected by the transactional cost/cheirality checks.
+            delta,info=torch.linalg.solve_ex(H+torch.diag(H.diag().clamp_min(1.)*lam),-g,check_errors=False)
+            delta=delta.to(T.dtype)
             # Limit pathological trial size, keeping one common step scale.
-            maxpose=max([float(torch.linalg.vector_norm(delta[j:j+6])) for j in pi.values()] or [0.])
-            maxscale=max([abs(float(delta[j])) for j in si.values()] or [0.]);delta/=max(1.,maxpose/.2,maxscale/.2)
+            dp=delta[:6*len(pids)].reshape(-1,6);ds=delta[6*len(pids):]
+            maxpose=torch.linalg.vector_norm(dp,dim=1).amax() if len(pids) else delta.new_zeros(())
+            maxscale=ds.abs().amax() if len(sids) else delta.new_zeros(())
+            delta=delta/torch.maximum(maxpose,maxscale).div(.2).clamp_min(1.)
             nt=T.clone();na=scale.clone()
-            for fr,j in pi.items():nt[fr]=exp_se3(delta[j:j+6])@T[fr]
-            for v,j in si.items():na[v]+=delta[j]
+            dp=delta[:6*len(pids)].reshape(-1,6)
+            M=T.new_zeros((len(pids),4,4));M[:,:3,:3]=skew(dp[:,3:]);M[:,:3,3]=dp[:,:3]
+            if len(pids):nt[pose_frames]=torch.matrix_exp(M)@T[pose_frames]
+            na[scale_views]+=delta[6*len(pids):]
             value,nbad=cost(nt,na)
             if value<current and nbad<=bad:
                 old=current;T,scale,current,bad=nt,na,value,nbad;lam=max(lam/3,1e-8);accepted=True;accepted_steps+=1;step_norm=float(torch.linalg.vector_norm(delta));break
@@ -125,4 +121,4 @@ def solve(T,scale,K,E,factors,active_frames=None,max_iters=15,stop_relative=True
         history.append({'iteration':it+1,'cost':current,'accepted':accepted,'lambda':lam,'step_norm':step_norm,'gradient_inf':float(g.abs().max())})
         if accepted and ((stop_relative and (old-current)/max(old,1.)<1e-5) or step_norm<1e-5):converged=True;break
         if not accepted:break
-    return T,scale,{'accepted':accepted_steps>0,'converged':converged,'cost_before':initial,'cost_after':current,'iterations':len(history)-1,'history':history,'observations':sum(len(f.data) for f in factors),'directed_factors':len(factors),'pose_variables':len(pi),'depth_scale_variables':len(si),'anchors':sorted(fixed),'seconds':time.monotonic()-begin,'invalid_projections':bad}
+    return T,scale,{'backend':backend,'accepted':accepted_steps>0,'converged':converged,'cost_before':initial,'cost_after':current,'iterations':len(history)-1,'history':history,'observations':sum(len(f.data) for f in factors),'directed_factors':len(factors),'pose_variables':len(pi),'depth_scale_variables':len(si),'anchors':sorted(fixed),'seconds':time.monotonic()-begin,'invalid_projections':bad}

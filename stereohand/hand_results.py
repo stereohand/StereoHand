@@ -44,6 +44,14 @@ class MotionScores:
     """Use frozen v1 scores for regression or the selector's online static masks."""
     def __init__(self,online_masks,frozen=None):self.masks=online_masks;self.frozen=frozen
     def __getitem__(self,index):
-        if self.frozen is not None:return self.frozen[index]
         frame,eye,pixels=index
-        return (~self.masks[frame][eye,pixels]).float()
+        if self.frozen is not None:
+            # Cache whole frame scores on the requesting device, not one copy
+            # per edge or a CPU round trip of every pixel index.
+            if not hasattr(self,'_cache'):self._cache={}
+            key=(frame,str(pixels.device))
+            if key not in self._cache:self._cache[key]=self.frozen[frame].to(pixels.device)
+            return self._cache[key][eye,pixels]
+        mask=self.masks[frame]
+        if mask.device!=pixels.device:mask=mask.to(pixels.device)
+        return (~mask[eye,pixels]).float()

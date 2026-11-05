@@ -16,3 +16,5 @@ runs/
 *.mp4
 .env
 *.local.json
+build_deps/
+reports/

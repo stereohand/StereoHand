@@ -137,13 +137,15 @@ def optimize_with_loops(graph, store, added_edges):
     try:
         result = graph.optimize(store)
     except Exception:
-        for edge in added_edges:
-            del graph.edges[edge]
+        if hasattr(graph,'remove_edges'):graph.remove_edges(added_edges)
+        else:
+            for edge in added_edges:del graph.edges[edge]
         raise
     if result.get('applied', False):
         return dict(result, loop_edges_applied=len(added_edges), loop_rollback=False)
-    for edge in added_edges:
-        del graph.edges[edge]
+    if hasattr(graph,'remove_edges'):graph.remove_edges(added_edges)
+    else:
+        for edge in added_edges:del graph.edges[edge]
     fallback = graph.optimize(store)
     return dict(fallback, loop_edges_applied=0, loop_rollback=True, rejected_loop_solve=result)
 
@@ -193,7 +195,7 @@ class LoopClosure:
             # One batch, not one model call per candidate. Each entry is stereo.
             ids = [fid]+[row['frame'] for row in candidates]
             b = self.sequence.batch(ids)
-            prediction = model.infer(move(b))
+            prediction = model.infer(move(b), include_mano=False)
             if prediction['provenance']['observed_decode_calls'] != 1:
                 raise RuntimeError('Loop batch must execute exactly one Pi3 decode')
             self.inference_calls += 1
@@ -208,7 +210,7 @@ class LoopClosure:
             # Fresh geometry initializes search; it must NEVER replace graph pointmaps.
             fresh = {}
             batch = build_factors(stub, prediction, torch.ones((len(ids), 2, h, w), device='cuda'),
-                                  b['right_support'][0, :, 0], fresh)
+                                  b['right_support'][0, :, 0], fresh, keep_on_device=False)
             converted = {}
             for item in batch['factors']:
                 s, t = item['source'], item['target']

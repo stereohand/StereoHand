@@ -22,6 +22,13 @@ def reconstruct(sequence,config,output,model=None):
                       keyframe_threshold=config.get('keyframe_threshold',.333),
                       loop=config.get('loop',True))
     a.N=a.n_new;select_history([0],a.n_his,a.n_new)
+    ba_backend=config.get('ba_backend','cuda')
+    local_backend=config.get('local_ba_backend',ba_backend)
+    global_policy=config.get('global_ba_policy','keyframe')
+    if global_policy not in ('keyframe','window_or_loop'):raise ValueError('Unknown global_ba_policy')
+    if ba_backend=='cuda':
+        from .slam.cuda_ba import extension
+        extension()  # Compile/warm outside reconstruction timing; failure is explicit.
     if a.loop and a.n_his<2:raise ValueError('Loop closure requires a global keyframe graph')
     c=config['model'];out=Path(output).resolve();out.mkdir(parents=True,exist_ok=False)
     protocol={'version':'stereohand-slam-v1','sequence':sequence.provenance,
@@ -42,7 +49,7 @@ def reconstruct(sequence,config,output,model=None):
     spec=dict(BASE,hand=False)
     torch.set_num_threads(4);torch.manual_seed(123);np.random.seed(123);torch.backends.cuda.matmul.allow_tf32=False
     canonical={};store=PoseStore();store.add_root(0);scales_saved={};wi=0;next_frame=1;ref=0;receipts=[]
-    graph=KeyframeGraph();global_rows=[];loop=None;hands=HandResults()
+    graph=KeyframeGraph(gpu_cache_gib=config.get('gpu_factor_cache_gib',8),backend=ba_backend);global_rows=[];loop=None;hands=HandResults()
     start=time.monotonic();total_infer=total_build=total_ba=0.;torch.cuda.reset_peak_memory_stats()
     def move(x):
         if torch.is_tensor(x):return x.cuda()
@@ -118,22 +125,24 @@ def reconstruct(sequence,config,output,model=None):
             s,t=item['source'],item['target'];raw=item['data'];keep=base_keep(item['flags'],spec)&item['stereo_gates'][gate_key(spec)]
             uv=raw[:,3:5].long();ti=uv[:,1]*w+uv[:,0]
             keep &= ~(maps[ids[s//2],s%2,item['source_index']]<.6)&~(maps[ids[t//2],t%2,ti]<.6)
-            data=raw[keep];fingerprint.update(data.numpy().tobytes());count+=len(data);factors.append(Factor(s,t,data.cuda()))
+            data=raw[keep]
+            if config.get('audit_factor_hashes',False):fingerprint.update(data.cpu().numpy().tobytes())
+            count+=len(data);factors.append(Factor(s,t,data.cuda()))
         scales=torch.zeros(2*n,device='cuda')
         if ids[0] in scales_saved:scales[:2]=scales_saved[ids[0]].cuda()
         torch.cuda.synchronize();tic=time.monotonic()
-        try:T,sc,rec=solve(initial,scales,K,E,factors,active_frames=list(range(n)),max_iters=30,stop_relative=False,huber=True)
+        try:T,sc,rec=solve(initial,scales,K,E,factors,active_frames=list(range(n)),max_iters=30,stop_relative=False,huber=True,backend=local_backend)
         except (RuntimeError,ValueError) as ex:T,sc,rec=initial,scales,{'accepted':False,'converged':False,'reason':str(ex)}
         participating={v//2 for f in factors if len(f.data)>0 for v in (f.source,f.target)}
         if participating!=set(range(n)) or rec.get('anchors')!=[0]:rec['converged']=False;rec['rejection_reason']='disconnected_or_missing_frame_constraints'
         T,sc,fallback=commit_or_fallback(initial,scales,T,sc,rec)
         for j,fr in enumerate(ids):
-            if fr in selected or j==0:scales_saved[fr]=sc[2*j:2*j+2].cpu()
+            if fr in selected or j==0:scales_saved[fr]=sc[2*j:2*j+2].detach().clone()
         if a.n_his>1:
             if ids[0] not in graph.nodes:
                 graph.add_node(ids[0],K[:2],E[:2],sc[:2])
                 if loop:loop.register(ids[0],ims[full_ids.index(ids[0])])
-            k,e,_=graph.nodes[ids[0]];graph.nodes[ids[0]]=(k,e,sc[:2].detach().cpu().clone())
+            k,e,_=graph.nodes[ids[0]];graph.nodes[ids[0]]=(k,e,sc[:2].detach().clone())
         committed=set(history)
         r=0;poses=T.cpu().numpy()
         for j in range(1,n):
@@ -144,10 +153,13 @@ def reconstruct(sequence,config,output,model=None):
                     fid=ids[j];graph.add_node(fid,K[2*j:2*j+2],E[2*j:2*j+2],sc[2*j:2*j+2]);committed.add(fid)
                     relevant=[f for f in global_factors if full_ids[f.source//2]==fid or full_ids[f.target//2]==fid or f.source//2==f.target//2]
                     additions=graph.add_edges(full_ids,relevant,committed)
-                    if loop:
-                        loop_edges=loop.propose(fid,ims[full_ids.index(fid)],model,move)
-                        gr=optimize_with_loops(graph,store,loop_edges);loop.finish(gr)
-                    else:gr=graph.optimize(store)
+                    loop_edges=loop.propose(fid,ims[full_ids.index(fid)],model,move) if loop else []
+                    due=(global_policy=='keyframe' or bool(loop_edges) or fid==max(selected))
+                    if not due:
+                        if loop:loop.finish({'deferred':True,'loop_edges_applied':0})
+                        continue
+                    gr=optimize_with_loops(graph,store,loop_edges) if loop else graph.optimize(store)
+                    if loop:loop.finish(gr)
                     gr.update(keyframe=fid,window=wi,new_edges=len(additions));global_rows.append(gr)
                     with (out/'global.jsonl').open('a') as f:f.write(json.dumps(gr)+'\n')
                     for fr,(_,_,depth_scale) in graph.nodes.items():scales_saved[fr]=depth_scale.clone()
@@ -159,7 +171,7 @@ def reconstruct(sequence,config,output,model=None):
         rec['selected_keyframes']=sorted(selected)
         rec['keyframe_decisions']=decisions
         rec['factor_pairs']=[[f.source,f.target,len(f.data)] for f in factors]
-        rec.update(window=wi,frame_indices=ids,used_pred_pose=fallback,observations=count,factors_sha256=fingerprint.hexdigest())
+        rec.update(window=wi,frame_indices=ids,used_pred_pose=fallback,observations=count,factors_sha256=fingerprint.hexdigest() if config.get('audit_factor_hashes',False) else None)
         receipts.append(rec)
         with (out/'windows.jsonl').open('a') as f:f.write(json.dumps(rec)+'\n')
         ref=ids[r];next_frame=ids[-1]+1;wi+=1
@@ -180,6 +192,7 @@ def reconstruct(sequence,config,output,model=None):
         from .refinement.cli import refine_in_place
         refinement=refine_in_place(out,poses,model.mano.cfg.mano_model_path,model.mano.cfg.wilor_root,sequence.basis)
     result=dict(frames=len(sequence),keyframes=len(keys),N_his=a.n_his,N_new=a.n_new,loop=a.loop,
+                ba_backend=ba_backend,local_ba_backend=local_backend,global_ba_policy=global_policy,
                 global_calls=len(global_rows),global_applied=sum(g.get('applied',False) for g in global_rows),
                 graph_edges=len(graph.edges),accepted_windows=sum(not r['used_pred_pose'] for r in receipts),
                 tracking_decode_calls=wi,inference_seconds=total_infer,build_seconds=total_build,

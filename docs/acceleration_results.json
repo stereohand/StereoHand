@@ -1,0 +1,103 @@
+{
+  "date": "2026-11-05",
+  "hardware": "NVIDIA A800-SXM4-80GB",
+  "scene": "EgoPro/01d27f3f-756a-4751-a52c-15904aa129c1",
+  "frames": 150,
+  "image_hw": [
+    378,
+    518
+  ],
+  "baseline_seconds": 1202.2370199430734,
+  "selected": "full_cuda",
+  "cases": {
+    "full_cuda": {
+      "seconds": 332.5845346916467,
+      "speedup": 3.614831402361263,
+      "ate_se3": {
+        "rmse_cm": 1.7941803462550063,
+        "p95_cm": 2.6899352368835996,
+        "max_cm": 3.3184344525222667,
+        "scale": 1.0
+      },
+      "rpe": {
+        "translation_rmse_cm": 0.7400749393694738,
+        "rotation_rmse_deg": 0.37757555876301047
+      },
+      "global_calls": 74,
+      "local_solver_seconds": 1.1072783023118973,
+      "global_solver_seconds": 16.699442440643907,
+      "same_keyframes": true,
+      "same_windows": true,
+      "same_factors": true,
+      "camera_hand_max_delta": 0.0,
+      "world_hand_export_consistent": true,
+      "quality_gate": true,
+      "peak_gpu_gib": 18.95881223678589
+    },
+    "full_schedule": {
+      "seconds": 321.1549783218652,
+      "speedup": 3.743479320249483,
+      "ate_se3": {
+        "rmse_cm": 1.80024363238307,
+        "p95_cm": 2.759236653206805,
+        "max_cm": 3.3947344627279086,
+        "scale": 1.0
+      },
+      "rpe": {
+        "translation_rmse_cm": 0.7432472672685367,
+        "rotation_rmse_deg": 0.38177438930794894
+      },
+      "global_calls": 23,
+      "local_solver_seconds": 1.1511995866894722,
+      "global_solver_seconds": 7.125938149169087,
+      "same_keyframes": true,
+      "same_windows": true,
+      "same_factors": true,
+      "camera_hand_max_delta": 0.0,
+      "world_hand_export_consistent": true,
+      "quality_gate": true,
+      "peak_gpu_gib": 18.958797931671143
+    },
+    "full_hybrid": {
+      "seconds": 378.3501599188894,
+      "speedup": 3.177577670908897,
+      "ate_se3": {
+        "rmse_cm": 1.83676417428776,
+        "p95_cm": 2.7396773627096334,
+        "max_cm": 3.3401575763540423,
+        "scale": 1.0
+      },
+      "rpe": {
+        "translation_rmse_cm": 0.7099254633364868,
+        "rotation_rmse_deg": 0.37218728608188867
+      },
+      "global_calls": 74,
+      "local_solver_seconds": 48.16101301647723,
+      "global_solver_seconds": 16.563697142526507,
+      "same_keyframes": true,
+      "same_windows": true,
+      "same_factors": true,
+      "camera_hand_max_delta": 0.0,
+      "world_hand_export_consistent": true,
+      "quality_gate": true,
+      "peak_gpu_gib": 18.958808422088623
+    }
+  },
+  "baseline_ate_se3": {
+    "rmse_cm": 1.8018370762826756,
+    "p95_cm": 2.7637540661366735,
+    "max_cm": 3.3585725924923313,
+    "scale": 1.0
+  },
+  "baseline_rpe": {
+    "translation_rmse_cm": 0.6997743880553347,
+    "rotation_rmse_deg": 0.3734495380091206
+  },
+  "fixed_factor_replay": {
+    "speedup": 40.53486228257255,
+    "max_pose_element_delta": 1.125037670135498e-06,
+    "max_center_delta_mm": 0.0012060048757120967,
+    "max_log_scale_delta": 2.641230821609497e-06,
+    "observations": 10742479
+  }
+}
