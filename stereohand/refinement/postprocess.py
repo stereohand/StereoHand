@@ -47,7 +47,7 @@ def sg5_both(xyz, rotations, valid, timestamps):
     return x, r
 
 
-def refine_hands(prediction, timestamps, mano_model_path, *, wilor_root, mano_left_basis, fix_shape=True, smooth=True):
+def refine_hands_reference(prediction, timestamps, mano_model_path, *, wilor_root, mano_left_basis, fix_shape=True, smooth=True):
     """Whole-sequence per-hand beta alignment followed by SG5; camera poses stay fixed."""
     from .mano import load_mano
     started=time.perf_counter()
@@ -76,4 +76,29 @@ def refine_hands(prediction, timestamps, mano_model_path, *, wilor_root, mano_le
             q['camera_global_orient'][ids,hand]=rotations[ids,hand,0]
             q['hand_pose'][ids,hand]=rotations[ids,hand,1:]
     report=dict(enabled=True,method='_'.join(name for name,on in [('beta',fix_shape),('sg5',smooth)] if on) or 'raw',order=[name for name,on in [('whole-sequence per-hand fixed beta',fix_shape),('SG5 wrist and SO3 pose',smooth)] if on],shape=shape_report,smoothing_window_frames=5,polynomial_order=2,gap_policy='missing detections or >1.5 median frame intervals',input_valid_hands=int(valid.sum()),camera_trajectory_unchanged=True,joint_lsp=False,seconds=time.perf_counter()-started,causal=False,gt_used=False)
+    return q,report
+
+
+def refine_hands(prediction,timestamps,mano_model_path,*,wilor_root,mano_left_basis,
+                 fix_shape=True,smooth=True,backend='auto',frame_batch=128):
+    """Beta/SG5 public API; auto selects CUDA when available, otherwise CPU."""
+    if backend not in ('auto','cuda','cpu'):raise ValueError('backend must be auto, cuda, or cpu')
+    required={'valid','betas','camera_global_orient','hand_pose','camera_translation','camera_joints','camera_vertices'}
+    if not required<=prediction.keys():raise ValueError(f'Missing fields: {sorted(required-prediction.keys())}')
+    if any(k.startswith('world_') for k in prediction):raise ValueError('Pass camera-space geometry')
+    valid=np.asarray(prediction['valid'],bool);n=len(valid);ts=np.asarray(timestamps,np.float64)
+    if n<1 or valid.shape!=(n,2) or ts.shape!=(n,) or not np.isfinite(ts).all() or np.any(np.diff(ts)<=0):
+        raise ValueError('Require valid [T,2] and strictly increasing finite timestamps [T]')
+    shapes=dict(betas=(n,2,10),camera_global_orient=(n,2,3,3),hand_pose=(n,2,15,3,3),
+                camera_translation=(n,2,3),camera_joints=(n,2,21,3),camera_vertices=(n,2,778,3))
+    for key,shape in shapes.items():
+        value=np.asarray(prediction[key])
+        if value.shape!=shape or not np.isfinite(value[valid]).all():raise ValueError(f'Invalid {key} shape or valid-slot values')
+    if type(frame_batch) is not int or frame_batch<1:raise ValueError('frame_batch must be positive')
+    options=dict(wilor_root=wilor_root,mano_left_basis=mano_left_basis,fix_shape=fix_shape,smooth=smooth)
+    if backend=='cuda' or (backend=='auto' and torch.cuda.is_available()):
+        from .gpu import refine_hands_gpu
+        return refine_hands_gpu(prediction,ts,mano_model_path,frame_batch=frame_batch,**options)
+    q,report=refine_hands_reference(prediction,ts,mano_model_path,**options)
+    report['backend']='cpu_reference'
     return q,report

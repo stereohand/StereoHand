@@ -1,0 +1,163 @@
+{
+  "base_commit": "6c84bcbc76b2955f1972b422123f14d8dbfd63f4",
+  "official_commit": "e6f4e3d474fad0e11f561482012be864ba8c3f17",
+  "scene": "EgoPro 01d27f3f-756a-4751-a52c-15904aa129c1",
+  "scope": "Single A800, serial, 150 timestamps, fixed weights and 8/4 FFS; three accelerations on",
+  "tests": {
+    "complete": true,
+    "tests": 67,
+    "skipped": [],
+    "failures": 0,
+    "errors": 0
+  },
+  "adapter_equivalence": {
+    "complete": true,
+    "gpu": "NVIDIA A800-SXM4-80GB",
+    "captures": [
+      {
+        "capture": "tracking_0000.pt",
+        "queries": 179831,
+        "precision": "fp16",
+        "xy_exact": true,
+        "score_exact": true,
+        "gap_none": true
+      },
+      {
+        "capture": "tracking_0000.pt",
+        "queries": 179831,
+        "precision": "fp32",
+        "xy_exact": true,
+        "score_exact": true,
+        "gap_none": true
+      },
+      {
+        "capture": "tracking_0020.pt",
+        "queries": 167586,
+        "precision": "fp16",
+        "xy_exact": true,
+        "score_exact": true,
+        "gap_none": true
+      },
+      {
+        "capture": "tracking_0020.pt",
+        "queries": 167586,
+        "precision": "fp32",
+        "xy_exact": true,
+        "score_exact": true,
+        "gap_none": true
+      }
+    ]
+  },
+  "baseline_equivalence": true,
+  "cache_sources": {
+    "complete": true,
+    "modules": [
+      "stereohand.cli",
+      "stereohand.slam",
+      "stereohand.slam.calibration",
+      "stereohand.slam.shared_heads",
+      "stereohand.slam.startup_cache",
+      "stereohand.slam.startup_storage",
+      "stereohand.geometry",
+      "stereohand.backbones",
+      "stereohand.fusion",
+      "stereohand.model",
+      "stereohand.slam.third_party",
+      "stereohand.slam.third_party.correspond_head",
+      "stereohand.compat",
+      "stereohand.slam.stereo_feature_cache",
+      "stereohand.slam.image_encoder_cache"
+    ]
+  },
+  "runs": [
+    {
+      "name": "reference",
+      "backend": "triton",
+      "frames": 150,
+      "keyframes": 75,
+      "tracking_matching_seconds": 63.56931977905333,
+      "loop_matching_seconds": 23.282075168564916,
+      "matching_seconds": 86.85139494761825,
+      "compute_seconds": 149.46333839651197,
+      "timing_scope": "Sum of disjoint measured compute stages; inputs resident, model loaded, graphs prewarmed. Includes runtime CPU/GPU transfers. Excludes file reads/writes, model loading, capture, final hand refinement/export, and uninstrumented graph bookkeeping. Not end-to-end wall time.",
+      "reconstruction_wall_seconds": 190.08983728848398,
+      "se3_ate_cm": 1.7941803462550063,
+      "sim3_ate_cm": 1.708360490915894,
+      "p95_cm": 2.6899352368835996,
+      "rpe": {
+        "translation_rmse_cm": 0.7400749393694738,
+        "rotation_rmse_deg": 0.37757555876301047
+      },
+      "quality_gate": true,
+      "gt_frame_alignment": true,
+      "same_keyframes": true,
+      "same_windows": true,
+      "factor_hashes_match": true,
+      "graph_edges": 2078,
+      "loop_edges": 120,
+      "camera_hand_max_delta": 0.0,
+      "world_hand_export_consistent": true,
+      "hand_validity_equal": true,
+      "tracking_acceleration": {
+        "stereo_cache_mib": 512,
+        "skip_reverse_geometry": true,
+        "reuse_tap_alignment": true,
+        "cuda_rope": true,
+        "ffs_cuda_graph": true,
+        "stereo_forward_iters": 8,
+        "stereo_reverse_iters": 4,
+        "loop_geometry_only": true,
+        "loop_gpu_conversion": true,
+        "pi3_encoder_cache_mib": 1024
+      }
+    },
+    {
+      "name": "candidate",
+      "backend": "mast3r_fp16",
+      "frames": 150,
+      "keyframes": 75,
+      "tracking_matching_seconds": 45.962791689671576,
+      "loop_matching_seconds": 17.31447142828256,
+      "matching_seconds": 63.277263117954135,
+      "compute_seconds": 125.84443628415465,
+      "timing_scope": "Sum of disjoint measured compute stages; inputs resident, model loaded, graphs prewarmed. Includes runtime CPU/GPU transfers. Excludes file reads/writes, model loading, capture, final hand refinement/export, and uninstrumented graph bookkeeping. Not end-to-end wall time.",
+      "reconstruction_wall_seconds": 169.95493158139288,
+      "se3_ate_cm": 1.776439620938471,
+      "sim3_ate_cm": 1.6911338559648497,
+      "p95_cm": 2.6841448232338716,
+      "rpe": {
+        "translation_rmse_cm": 0.7350323747545469,
+        "rotation_rmse_deg": 0.37640200894448744
+      },
+      "quality_gate": true,
+      "gt_frame_alignment": true,
+      "same_keyframes": true,
+      "same_windows": true,
+      "factor_hashes_match": false,
+      "graph_edges": 2078,
+      "loop_edges": 120,
+      "camera_hand_max_delta": 0.0,
+      "world_hand_export_consistent": true,
+      "hand_validity_equal": true,
+      "tracking_acceleration": {
+        "stereo_cache_mib": 512,
+        "skip_reverse_geometry": true,
+        "reuse_tap_alignment": true,
+        "cuda_rope": true,
+        "ffs_cuda_graph": true,
+        "stereo_forward_iters": 8,
+        "stereo_reverse_iters": 4,
+        "loop_geometry_only": true,
+        "loop_gpu_conversion": true,
+        "pi3_encoder_cache_mib": 1024
+      }
+    }
+  ],
+  "same_local_pair_topology": true,
+  "same_accepted_loop_pairs": true,
+  "matching_speedup": 1.372552962439604,
+  "matching_time_reduction_pct": 27.143066434203067,
+  "compute_time_reduction_pct": 15.802471941111484,
+  "se3_ate_change_pct": -0.9887927572925226,
+  "integration_gate": true
+}

@@ -6,6 +6,7 @@ import numpy as np
 p = argparse.ArgumentParser()
 p.add_argument('reference', type=Path)
 p.add_argument('candidate', type=Path)
+p.add_argument('--refinement-atol',type=float,default=0.,help='Tolerance for refined floating-point hand arrays only')
 a = p.parse_args()
 report = {'npz': {}, 'json': {}, 'complete': True}
 for name in ('trajectory.npz', 'hands_camera_raw.npz', 'hands_world_raw.npz',
@@ -19,7 +20,9 @@ for name in ('trajectory.npz', 'hands_camera_raw.npz', 'hands_world_raw.npz',
                 continue
             x, y = old[key], new[key]
             floats = x.dtype.kind in 'fc' and y.dtype.kind in 'fc'
-            equal = x.dtype == y.dtype and x.shape == y.shape and np.array_equal(x, y, equal_nan=floats)
+            tolerance = a.refinement_atol if name in ('hands_camera.npz','hands_world.npz') else 0.
+            equal = x.dtype == y.dtype and x.shape == y.shape and (
+                np.allclose(x,y,atol=tolerance,rtol=0,equal_nan=True) if floats and tolerance else np.array_equal(x,y,equal_nan=floats))
             if not equal:
                 differences.append(key)
             if floats and x.shape == y.shape:
@@ -27,7 +30,7 @@ for name in ('trajectory.npz', 'hands_camera_raw.npz', 'hands_world_raw.npz',
                 if valid.any():
                     largest = max(largest, float(np.max(np.abs(x[valid]-y[valid]))))
         report['npz'][name] = {'arrays': len(new.files), 'mismatches': differences,
-                               'max_abs_error': largest, 'nan_policy': 'equal'}
+                               'max_abs_error': largest, 'nan_policy': 'equal','atol':tolerance}
         report['complete'] &= not differences
 for name in ('poses.json', 'keyframes.json', 'eye_log_scales.json'):
     equal = json.loads((a.reference/name).read_text()) == json.loads((a.candidate/name).read_text())
@@ -45,8 +48,10 @@ report['complete'] &= not report['protocol_and_graph_mismatches']
 report['seconds'] = {'reference': old['seconds'], 'candidate': new['seconds']}
 report['startup'] = new.get('model_startup')
 def loop_rows(root):
+    config = json.loads((root/'SUCCESS.json').read_text())
+    filename = 'core_retrieval.jsonl' if config.get('core_retrieval') else 'loops.jsonl'
     return [{k: v for k, v in json.loads(line).items() if k != 'seconds'}
-            for line in (root/'loops.jsonl').read_text().splitlines()]
+            for line in (root/filename).read_text().splitlines()]
 old_loops, new_loops = loop_rows(a.reference), loop_rows(a.candidate)
 report['loops'] = {'receipts_exact_excluding_seconds': old_loops == new_loops,
                   'queries': len(new_loops),

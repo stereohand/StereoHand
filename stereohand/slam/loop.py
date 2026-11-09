@@ -211,8 +211,13 @@ def optimize_with_loops(graph, store, added_edges):
 
 
 class LoopClosure:
+    edge_kind = 'loop'
+    receipt_filename = 'loops.jsonl'
+
     def __init__(self, checkpoint, model_config, sequence, graph, canonical,
-                 motion_scores, spec, output, config=None):
+                 motion_scores, spec, output, config=None, matching_backend='mast3r_fp16'):
+        from .factor_search import validate_backend
+        self.matching_backend = validate_backend(matching_backend)
         self.config = config or LoopConfig()
         self.database = LeftDatabase(self.config)
         self.graph, self.canonical, self.motion_scores = graph, canonical, motion_scores
@@ -230,12 +235,15 @@ class LoopClosure:
         self.salad = load_salad(str(checkpoint), model_config['dinov2_repo'])
 
     @torch.no_grad()
-    def register(self, fid, left_rgb, blocked=()):
+    def describe(self, left_rgb):
         x = torch.as_tensor(left_rgb, device='cuda').permute(2, 0, 1).float()[None]/255
         x = torch.nn.functional.interpolate(x, (224, 224), mode='bilinear', align_corners=False)
         x = (x-x.new_tensor([.485, .456, .406])[None, :, None, None])/x.new_tensor([.229, .224, .225])[None, :, None, None]
-        vector = self.salad(x).float().cpu().numpy()
-        return self.database.update(fid, vector, blocked)
+        return self.salad(x).float().cpu().numpy()
+
+    @torch.no_grad()
+    def register(self, fid, left_rgb, blocked=()):
+        return self.database.update(fid, self.describe(left_rgb), blocked)
 
     @torch.no_grad()
     def propose(self, fid, left_rgb, model, move):
@@ -255,7 +263,11 @@ class LoopClosure:
             # One batch, not one model call per candidate. Each entry is stereo.
             ids = [fid]+[row['frame'] for row in candidates]
             b = self.sequence.batch(ids)
-            prediction = model.infer(move(b), include_mano=False)
+            acceleration = getattr(model, 'tracking_acceleration', {})
+            skip_mask = acceleration.get('loop_geometry_only', False) and not self.spec['hand']
+            gpu_conversion = acceleration.get('loop_gpu_conversion', False)
+            prediction = (model.infer(move(b), include_mano=False, include_mask=False) if skip_mask
+                          else model.infer(move(b), include_mano=False))
             if prediction['provenance']['observed_decode_calls'] != 1:
                 raise RuntimeError('Loop batch must execute exactly one Pi3 decode')
             self.inference_calls += 1
@@ -270,30 +282,36 @@ class LoopClosure:
             # Fresh geometry initializes search; it must NEVER replace graph pointmaps.
             fresh = {}
             batch = build_factors(stub, prediction, torch.ones((len(ids), 2, h, w), device='cuda'),
-                                  b['right_support'][0, :, 0], fresh, keep_on_device=False)
-            converted = {}
-            for item in batch['factors']:
-                s, t = item['source'], item['target']
-                if s//2 == t//2:
-                    continue
-                raw = item['data'].clone()
-                src_index = item['source_index']
-                uv = raw[:, 3:5].long()
-                target_index = uv[:, 1]*w+uv[:, 0]
-                sp, sv = self.canonical[ids[s//2]]
-                tp, tv = self.canonical[ids[t//2]]
-                source = sp[s % 2].reshape(-1, 3)[src_index.to(sp.device)].cpu()
-                target = tp[t % 2].reshape(-1, 3)[target_index.to(tp.device)].cpu()
-                keep = base_keep(item['flags'], self.spec) & item['stereo_gates'][gate_key(self.spec)]
-                keep &= sv[s % 2].reshape(-1)[src_index.to(sv.device)].cpu()
-                keep &= tv[t % 2].reshape(-1)[target_index.to(tv.device)].cpu()
-                keep &= torch.isfinite(source).all(-1) & torch.isfinite(target).all(-1)
-                keep &= (source[:, 2] > .03) & (source[:, 2] < 30) & (target[:, 2] > .03) & (target[:, 2] < 30)
-                keep &= self.motion_scores[ids[s//2], s % 2, src_index] >= .6
-                keep &= self.motion_scores[ids[t//2], t % 2, target_index] >= .6
-                raw[:, :3] = source
-                raw[:, 5] = target[:, 2].clamp_min(1e-9).log()
-                converted[s, t] = Factor(s, t, raw[keep])
+                                  b['right_support'][0, :, 0], fresh, keep_on_device=gpu_conversion,
+                                  matching_backend=self.matching_backend,
+                                  **({'use_hand_masks': False} if skip_mask else {}))
+            if gpu_conversion:
+                from .loop_conversion import convert_loop_factors
+                converted = convert_loop_factors(batch, ids, self.canonical, self.motion_scores, self.spec, w)
+            else:
+                converted = {}
+                for item in batch['factors']:
+                    s, t = item['source'], item['target']
+                    if s//2 == t//2:
+                        continue
+                    raw = item['data'].clone()
+                    src_index = item['source_index']
+                    uv = raw[:, 3:5].long()
+                    target_index = uv[:, 1]*w+uv[:, 0]
+                    sp, sv = self.canonical[ids[s//2]]
+                    tp, tv = self.canonical[ids[t//2]]
+                    source = sp[s % 2].reshape(-1, 3)[src_index.to(sp.device)].cpu()
+                    target = tp[t % 2].reshape(-1, 3)[target_index.to(tp.device)].cpu()
+                    keep = base_keep(item['flags'], self.spec) & item['stereo_gates'][gate_key(self.spec)]
+                    keep &= sv[s % 2].reshape(-1)[src_index.to(sv.device)].cpu()
+                    keep &= tv[t % 2].reshape(-1)[target_index.to(tv.device)].cpu()
+                    keep &= torch.isfinite(source).all(-1) & torch.isfinite(target).all(-1)
+                    keep &= (source[:, 2] > .03) & (source[:, 2] < 30) & (target[:, 2] > .03) & (target[:, 2] < 30)
+                    keep &= self.motion_scores[ids[s//2], s % 2, src_index] >= .6
+                    keep &= self.motion_scores[ids[t//2], t % 2, target_index] >= .6
+                    raw[:, :3] = source
+                    raw[:, 5] = target[:, 2].clamp_min(1e-9).log()
+                    converted[s, t] = Factor(s, t, raw[keep])
             for j, candidate in enumerate(ids[1:], 1):
                 index = {0: 0, 1: 1, 2*j: 2, 2*j+1: 3}
                 factor_list = [Factor(index[s], index[t], converted[s, t].data)
@@ -306,7 +324,7 @@ class LoopClosure:
                 check['candidate'] = candidate
                 receipt['checks'].append(check)
                 if verified:
-                    additions += self.graph.add_edges([fid, candidate], verified, {fid, candidate}, kind='loop')
+                    additions += self.graph.add_edges([fid, candidate], verified, {fid, candidate}, kind=self.edge_kind)
             del prediction, batch, fresh, converted, b
         torch.cuda.synchronize()
         receipt.update(new_edges=len(additions), seconds=time.monotonic()-start)
@@ -322,7 +340,7 @@ class LoopClosure:
         row['rollback'] = solve_receipt.get('loop_rollback', False)
         self.applied_edges += row['edges_applied']
         self.rows.append(row)
-        with (self.output/'loops.jsonl').open('a') as handle:
+        with (self.output/self.receipt_filename).open('a') as handle:
             handle.write(json.dumps(row)+'\n')
         self._pending = None
 

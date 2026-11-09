@@ -18,22 +18,25 @@ class FrozenPi3(nn.Module):
   self.model.requires_grad_(False).eval().to(dtype=dtype);self.dtype=dtype
  def train(self,mode=True):super().train(False);return self
  @torch.no_grad()
- def forward(self,images):
+ def forward(self,images,return_taps=True):
   b,n,v,c,h,w=images.shape;assert v==2 and h%14==0 and w%14==0
   m=self.model;x=images.reshape(b,n*2,c,h,w).to(self.dtype);x=(x-m.image_mean)/m.image_std
   states={};handles=[]
-  for i in [6,7,14,15,22,23,34,35]:
+  for i in ([6,7,14,15,22,23,34,35] if return_taps else []):
    handles.append(m.decoder[i].register_forward_hook(lambda mod,args,out,i=i:states.__setitem__(i,out.detach())))
   try:
    if self.variant=='Pi3X':
     hidden,poses,_,use_pose,_=m.encode(x,with_prior=False)
     m.decode(hidden.reshape(b,n*2,-1,m.dec_embed_dim),n*2,h,w,poses,use_pose)
    else:
-    hidden=m.encoder(x.reshape(b*n*2,c,h,w),is_training=True)
+    encoder_cache=getattr(self,'image_encoder_cache',None)
+    inputs=x.reshape(b*n*2,c,h,w)
+    hidden=(encoder_cache(m,inputs) if encoder_cache is not None else m.encoder(inputs,is_training=True))
     if isinstance(hidden,dict):hidden=hidden['x_norm_patchtokens']
     m.decode(hidden,n*2,h,w)
   finally:
    for handle in handles:handle.remove()
+  if not return_taps:return []
   taps=[]
   for i in [6,14,22,34]:
    pair=[states[j].reshape(b,n,2,-1,1024)[...,m.patch_start_idx:,:] for j in [i,i+1]]

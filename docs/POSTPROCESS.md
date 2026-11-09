@@ -10,3 +10,6 @@ Beta remains fixed during smoothing. Each hand slot should refer to the same per
 `hand_refinement` defaults to `true` in reconstruction. Raw camera/world hand exports are preserved with `_raw` filenames. `POSTPROCESS.json` records the selected steps, shape statistics, gap policy and timing. Setting `hand_refinement: false` keeps the original hand output.
 
 The standalone command supports `--ablation`, exporting raw, beta, sg5 and beta_sg5. It prefers the preserved raw input when called on an already refined reconstruction, so the filter is not applied twice. No masks, image intrinsics, ground-truth data or GPU are needed by the selected numerical refinement; it uses the predicted MANO parameters and the matching MANO assets/basis.
+
+CUDA beta/SG5 and batched MANO decoding are available in v0.2. See
+[GPU_POSTPROCESS.md](GPU_POSTPROCESS.md) for backend selection and measured parity.

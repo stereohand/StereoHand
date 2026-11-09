@@ -125,18 +125,23 @@ class SharedHeads:
         self.tracking_acceleration = dict(options)
         self.stereo.skip_reverse_geometry = bool(options.get('skip_reverse_geometry', False))
         self.stereo_feature_cache = StereoFeatureCache(options.get('stereo_cache_mib', 0))
+        from .image_encoder_cache import ImageEncoderCache
+        self.pi3.image_encoder_cache = ImageEncoderCache(options.get('pi3_encoder_cache_mib', 0))
         if any(options.get(k, False) for k in ('cuda_rope', 'ffs_cuda_graph')):
             from .cuda_inference import InferenceAcceleration
             self.cuda_acceleration = InferenceAcceleration(self, options)
 
     def tracking_acceleration_stats(self):
         return dict(options=self.tracking_acceleration, stereo=self.stereo_feature_cache.stats(),
+                    encoder=self.pi3.image_encoder_cache.stats(),
                     cuda=self.cuda_acceleration.stats() if hasattr(self, 'cuda_acceleration') else {})
 
     @torch.no_grad()
-    def infer(self, batch, include_mano=True):
+    def infer(self, batch, include_mano=True, include_mask=True):
         from stereohand.geometry import rectify, correspondence, sample_pixels
         from infinihand.models.lingbotmap_hand_v6 import LingBotMapHand, LingBotMapBackboneOutput
+        if include_mano and not include_mask:
+            raise ValueError('MANO requires predicted masks')
         left, right = batch['images'], batch['right_images']
         left = left.float()/255 if left.dtype == torch.uint8 else left.float()
         right = right.float()/255 if right.dtype == torch.uint8 else right.float()
@@ -155,6 +160,8 @@ class SharedHeads:
         support = batch.get('right_support')
         support = support.reshape(n, 1, h, w) if support is not None else None
         stereo = self.stereo_feature_cache(self.stereo, left[0], right[0], KL, KR, T, support)
+        if hasattr(self.pi3, 'image_encoder_cache'):
+            self.pi3.image_encoder_cache.keys = getattr(self.stereo_feature_cache, 'last_keys', None)
         print(f'[shared-infer] stereo complete: {n} synchronized pairs', flush=True)
         # Capture shared decode once; the wrapper extracts the four hand taps.
         saved = {}
@@ -168,7 +175,7 @@ class SharedHeads:
             return result
         self.pi3.model.decode = capture
         try:
-            taps = self.pi3(torch.stack((left, right), 2))
+            taps = self.pi3(torch.stack((left, right), 2), return_taps=include_mask)
         finally:
             self.pi3.model.decode = original_decode
         if decode_calls != 1:
@@ -188,25 +195,27 @@ class SharedHeads:
             local_points = torch.cat((raw_points[...,:2]*depth,depth),-1)
             corrected_points, corrected_valid = correct_pointmap_gt_k(local_points,torch.stack((KL,KR),1))
         desc = desc.reshape(n, 2, h, w, -1)
-        xy, conf, aligned_geo = (stereo[k] for k in ('xy', 'conf', 'aligned_geo'))
-        # The alignment is shared by the independently trained fusion branches.
-        aligned_taps = [sample_pixels(tap[:, :, 1].flatten(0, 1), xy, (h, w))
-                        for tap in taps] if self.tracking_acceleration.get('reuse_tap_alignment', False) else None
-        def hand_features(model):
-            fused = []
-            for index, (tap, inject) in enumerate(zip(taps, model.stereo_fusion)):
-                pl, pr = tap[:, :, 0].flatten(0, 1), tap[:, :, 1].flatten(0, 1)
-                aligned = aligned_taps[index] if aligned_taps is not None else sample_pixels(pr, xy, (h, w))
-                fused.append(inject(pl, aligned, aligned_geo, conf).reshape(b, n, 2048, h//14, w//14))
-            return LingBotMapBackboneOutput(fused[-1], [f.flatten(-2).transpose(-1, -2) for f in fused], 0, None)
-        common = {'intrinsics': batch['intrinsics'], 'mano_left_basis_b': batch.get('mano_left_basis_b')}
-        masks = LingBotMapHand.forward(self.mask, left, backbone_output=hand_features(self.mask), heads='mask', **common)
-        valid_hands = (masks['pred_hand_masks'] > .9).any(dim=(-1, -2))
-        # Legacy argument names; the supplied boxes are model predictions only.
-        mano = LingBotMapHand.forward(self.mano, left, backbone_output=hand_features(self.mano), heads='mano',
-                                      use_gt_boxes=True, gt_hand_boxes=masks['pred_hand_boxes'],
-                                      gt_hand_valid=valid_hands, **common) if include_mano else {}
-        if include_mano:mano['pred_hand_valid'] = mano['geometry_crop_valid'] & valid_hands
+        masks, mano = {}, {}
+        if include_mask:
+            xy, conf, aligned_geo = (stereo[k] for k in ('xy', 'conf', 'aligned_geo'))
+            # The alignment is shared by the independently trained fusion branches.
+            aligned_taps = [sample_pixels(tap[:, :, 1].flatten(0, 1), xy, (h, w))
+                            for tap in taps] if self.tracking_acceleration.get('reuse_tap_alignment', False) else None
+            def hand_features(model):
+                fused = []
+                for index, (tap, inject) in enumerate(zip(taps, model.stereo_fusion)):
+                    pl, pr = tap[:, :, 0].flatten(0, 1), tap[:, :, 1].flatten(0, 1)
+                    aligned = aligned_taps[index] if aligned_taps is not None else sample_pixels(pr, xy, (h, w))
+                    fused.append(inject(pl, aligned, aligned_geo, conf).reshape(b, n, 2048, h//14, w//14))
+                return LingBotMapBackboneOutput(fused[-1], [f.flatten(-2).transpose(-1, -2) for f in fused], 0, None)
+            common = {'intrinsics': batch['intrinsics'], 'mano_left_basis_b': batch.get('mano_left_basis_b')}
+            masks = LingBotMapHand.forward(self.mask, left, backbone_output=hand_features(self.mask), heads='mask', **common)
+            valid_hands = (masks['pred_hand_masks'] > .9).any(dim=(-1, -2))
+            # Legacy argument names; the supplied boxes are model predictions only.
+            mano = LingBotMapHand.forward(self.mano, left, backbone_output=hand_features(self.mano), heads='mano',
+                                          use_gt_boxes=True, gt_hand_boxes=masks['pred_hand_boxes'],
+                                          gt_hand_valid=valid_hands, **common) if include_mano else {}
+            if include_mano:mano['pred_hand_valid'] = mano['geometry_crop_valid'] & valid_hands
         right_xy, stereo_conf = stereo['right_xy'], stereo['stereo_conf']
         return {'points_gt_k': corrected_points, 'points_gt_k_valid': corrected_valid,
                 'point_correction': 'calibrated K pixel rays, preserve predicted axial Z',
@@ -250,6 +259,8 @@ class SharedHeads:
         """
         from .matching import local_match
         m = self.pi3.model
+        if include_mano and not include_mask:
+            raise ValueError('MANO requires predicted masks')
         left, right = batch['images'], batch['right_images']
         left = left.float()/255 if left.dtype == torch.uint8 else left.float()
         right = right.float()/255 if right.dtype == torch.uint8 else right.float()

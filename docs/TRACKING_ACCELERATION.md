@@ -193,3 +193,25 @@ the two independently measured pairs.
 
 The complete receipts, stage measurements and exact-output comparisons are
 in [`tracking_acceleration_results.json`](tracking_acceleration_results.json).
+
+## FFS forward/reverse schedule
+
+The default reconstruction configuration now uses 8 forward iterations and
+4 reverse iterations, set by `model.tracking_acceleration.stereo_forward_iters`
+and `stereo_reverse_iters`. These runtime settings use the FFS CUDA Graph path;
+the two iteration counts have separate bounded graph buckets. Reconfiguring
+acceleration clears the stereo feature cache. Configurations without these
+keys retain the original symmetric `stereo.iters` schedule.
+
+The earlier acceleration measurements above used 8/8. In the subsequent
+150-timestamp EgoPro ablation, 8/4 preserves the 8/8 trajectory, BA observations,
+keyframes and loop receipts exactly. Camera SE(3) ATE remains 1.794180 cm.
+Mask/MANO outputs change slightly: on the same 242 GT-valid hands across all
+six schedules, refined camera-space MPJPE is 12.1215 mm versus 12.2288 mm for
+8/8; both detect all 247 GT-valid hands. This is one-scene evidence.
+
+The matched single-GPU run measures Tracking inference at 30.2876 s versus
+31.1498 s for 8/8. The sum of network, matching/selection, loop proposal, local
+BA and global BA/graph assembly is 161.6304 s versus 164.8687 s. Loading,
+saving, initialization, graph capture, final MANO refinement and unmeasured
+bookkeeping are excluded. These sums are not end-to-end wall time.

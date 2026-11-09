@@ -1,5 +1,8 @@
 # Validation
 
+For the current integrated release, see [v0.2 validation](RELEASE_V02.md).
+The following sections retain the earlier SLAM v1 protocol and measurements.
+
 Checked on the 150-frame EgoPro Align Chairs scene (`01d27f3f-756a-4751-a52c-15904aa129c1`), using Pi3 Mask 300k / MANO 180k, left-hand basis B, 3 historical plus 13 new stereo timestamps, calibrated stereo, and loop closure.
 
 | Mode | Sim(3) ATE RMSE, cm | SE(3) ATE RMSE, cm | Keyframes | Verified loop pairs |

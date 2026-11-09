@@ -37,6 +37,13 @@ class StereoHand(LingBotMapHand):
    incompatible=super().load_state_dict(selected,strict=False)
    self.initialization_report={'loaded_keys':len(selected),'frontend_missing':[k for k in incompatible.missing_keys if not k.startswith(('pi3.','stereo.','stereo_fusion.','backbone.'))]}
    print('[StereoHand frontend init]',self.initialization_report,flush=True)
+  if options.get('temporal_initial_checkpoint'):
+   from infinihand.training.checkpoint_utils import extract_model_state,load_checkpoint_payload
+   for path in (options.get('temporal_initial_model'),options['temporal_initial_checkpoint']):
+    if path:
+     state=extract_model_state(load_checkpoint_payload(path))
+     unexpected=self.load_state_dict(state,strict=False).unexpected_keys
+     if unexpected:raise ValueError('Unexpected temporal initialization keys: '+str(unexpected))
  def forward(self,images,*,right_images,right_intrinsics,T_right_from_left,right_support=None,**kwargs):
   if kwargs.get('heads')=='camera':raise ValueError('Camera-head training is not implemented in StereoHand')
   left=images.float()/255 if images.dtype==torch.uint8 else images.float()

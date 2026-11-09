@@ -7,5 +7,8 @@ StereoHand combines its stereo hand prediction code with the verified M3-derived
 - SALAD: https://github.com/serizba/salad . The M3-packaged DINOv2 backbone wrapper and SALAD aggregator retain their source comments; the aggregator includes its OpenGlue Sinkhorn attribution.
 - Pi3, Fast FoundationStereo, LingBot-Map and WiLoR are external runtime dependencies described in `docs/ASSETS.md`; their code and model terms remain applicable.
 - MANO: https://mano.is.tue.mpg.de/ . Model assets are obtained separately.
+- MASt3R-SLAM: https://github.com/rmurai0610/MASt3R-SLAM , commit `e6f4e3d474fad0e11f561482012be864ba8c3f17`. `stereohand/slam/csrc/mast3r_refine.cu` adapts the official `refine_matches_kernel` to configurable dense factor search. Its CC BY-NC-SA 4.0 notice is retained in `stereohand/slam/csrc/mast3r_LICENSE.md`; changes and integration are documented in `docs/MAST3R_MATCHING.md`.
 
 The frozen v1 baseline source is `c01bf7d2b6dcfca726a202fab195c15349a7d144`, with the verified left-image retrieval and two-eye loop verification overlay. This package removes machine-specific source imports and shares the hand/matching forward while retaining the solver and graph behavior.
+
+- InfiniHand GPU refinement: commit `37e0a7d2c30f5fdda16af11bce67759c3b4b8f62`, `infinihand/_postprocess_gpu.py`. The SO(3) helpers and beta/SG5 batching approach are adapted in `stereohand/refinement/gpu.py`, retaining StereoHand's decoder, explicit left-hand basis and camera/world export conventions.

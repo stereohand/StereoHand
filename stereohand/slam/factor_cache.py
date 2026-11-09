@@ -5,7 +5,8 @@ cache across windows. Temporal stereo gates require both eyes in one direction;
 requesting either eye therefore materializes and gates the two together.
 """
 import torch
-from .fast_matching import prepare, search
+from .fast_matching import prepare
+from .factor_search import search, DEFAULT_BACKEND, validate_backend
 from .dense_matching import background_masks, pixel_grid
 from .dense_rig import Factor
 from .motion import stereo_gate
@@ -14,7 +15,8 @@ from .settings import BITS, BASE, base_keep, gate_key
 
 class FactorCache:
     @torch.no_grad()
-    def __init__(self, old, pred, C, right_support, canonical):
+    def __init__(self, old, pred, C, right_support, canonical, matching_backend=DEFAULT_BACKEND):
+        self.matching_backend = validate_backend(matching_backend)
         self.old, self.pred, self.C, self.canonical = old, pred, C, canonical
         self.ids = old['frame_indices']
         n = len(self.ids)
@@ -88,8 +90,8 @@ class FactorCache:
               (initial[:, 1] >= -12) & (initial[:, 1] < h+12))
         source_ids, xyz, src, initial, target = [v[ok] for v in
                                                (source_ids, xyz, src, initial, target)]
-        xy, score, _ = search(pred['desc'][i, es], self.norm[j, et], src, initial, 12)
-        back, backscore, _ = search(pred['desc'][j, et], self.norm[i, es], xy, src, 12)
+        xy, score, _ = search(pred['desc'][i, es], self.norm[j, et], src, initial, 12, backend=self.matching_backend)
+        back, backscore, _ = search(pred['desc'][j, et], self.norm[i, es], xy, src, 12, backend=self.matching_backend)
         self.search_calls += 2
         inside = (xy[:, 0] >= 0) & (xy[:, 0] < w) & (xy[:, 1] >= 0) & (xy[:, 1] < h)
         ti = xy[:, 1].long().clamp(0, h-1)*w + xy[:, 0].long().clamp(0, w-1)
@@ -148,7 +150,13 @@ def temporal_edges(i, j):
     return ((2*i, 2*j), (2*i+1, 2*j+1), (2*j, 2*i), (2*j+1, 2*i+1))
 
 
-def required_pairs(ids, nh, selected, global_enabled):
+def promoted_keyframes(selected, policy):
+    if policy not in ('all', 'window_last'):
+        raise ValueError('Unknown keyframe_persistence')
+    return ({max(selected)} if selected else set()) if policy=='window_last' else set(selected)
+
+
+def required_pairs(ids, nh, selected, global_enabled, persistence='all', topology='dense'):
     """Same local topology and all eligible global edges as the eager runner."""
     n = len(ids)
     local = [0] + list(range(nh, n))
@@ -160,8 +168,18 @@ def required_pairs(ids, nh, selected, global_enabled):
         wanted.update(temporal_edges(ref, j))
         if ids[j] in selected:
             ref = j
+    promoted=promoted_keyframes(selected,persistence)
+    if topology not in ('dense', 'core_aux'):
+        raise ValueError('Unknown keyframe topology')
+    if topology == 'core_aux':
+        if persistence != 'all':
+            raise ValueError('Core/aux topology must retain all selected keyframes')
+        if global_enabled:
+            from .core_keyframes import core_temporal_pairs
+            wanted.update(core_temporal_pairs(ids, nh, selected))
+        return wanted
     if global_enabled:
-        eligible = set(ids[:nh]) | selected
+        eligible = set(ids[:nh]) | promoted
         for i in range(n):
             if ids[i] not in eligible:
                 continue
@@ -173,12 +191,13 @@ def required_pairs(ids, nh, selected, global_enabled):
 
 
 @torch.no_grad()
-def build_tracking_factors(old, pred, C, support, canonical, selector, data, spec, nh, global_enabled):
-    cache = FactorCache(old, pred, C, support, canonical)
+def build_tracking_factors(old, pred, C, support, canonical, selector, data, spec, nh, global_enabled,
+                           matching_backend=DEFAULT_BACKEND, persistence='all', topology='dense'):
+    cache = FactorCache(old, pred, C, support, canonical, matching_backend=matching_backend)
     decisions = selector.decide(old['frame_indices'], pred, data, {}, spec, nh=nh,
-                                factor_provider=cache.get, normalized_desc=cache.norm)
+                                factor_provider=cache.get, normalized_desc=cache.norm, canonical=canonical)
     selected = {d['frame'] for d in decisions if d['is_keyframe']}
-    wanted = required_pairs(old['frame_indices'], nh, selected, global_enabled)
+    wanted = required_pairs(old['frame_indices'], nh, selected, global_enabled, persistence, topology)
     # Preserve the eager runner's insertion order: adjacent temporal edges
     # precede the remaining complete graph, which affects solver reductions.
     order = [(f['source'], f['target']) for f in old['factors']]

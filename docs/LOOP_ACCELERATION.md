@@ -1,5 +1,75 @@
 # Loop retrieval and verification
 
+## Additional runtime acceleration (8/4 FFS)
+
+Three independent options under `model.tracking_acceleration` extend the
+earlier retrieval/PnP changes documented below:
+
+- `loop_geometry_only`: when hand-mask filtering is disabled, omit decoder tap
+  extraction, stereo hand-feature fusion and Mask inference from loop queries.
+  Tracking still predicts both Mask and MANO. Geometric/descriptor outputs,
+  candidate batching, thresholds and factor order are retained.
+- `loop_gpu_conversion`: keep factors on GPU through canonical-point gathering,
+  validity/depth/motion gating and compaction. Transfer retained observations
+  to CPU PnP. Preserve the original CPU log operation, RANSAC seed, precision
+  and sample ordering.
+- `pi3_encoder_cache_mib`: bound independent image-token storage; the default
+  budget is 1024 MiB. Keys reuse the stereo cache's content digests and identify
+  each eye. Weight/buffer changes, normalization changes and execution-setting
+  changes invalidate entries. Joint decoder outputs are never cached. An
+  all-hit window skips encoding; any miss runs the original complete batch
+  rather than a smaller batch with potentially different rounding.
+
+Reconfiguring acceleration clears both feature caches. Disabling these options
+restores the reference path. The encoder cache requires the stereo content-key
+cache; it bypasses caching when no keys are available. All returned cached
+features have independent storage.
+
+These inference-source changes require rebuilding an existing startup snapshot
+once with `scripts/export_inference_cache.py`; the weight fingerprints remain
+unchanged. The historical startup-cache reuse statement below applies only to
+the earlier retrieval/PnP-only change.
+
+The independent `mask`, `gpu`, `encoder` and combined `all` variants are measured
+with `scripts/benchmark_loop_acceleration.py`. Tracking shapes and the initial
+2/3/4-stereo-timestamp loop shapes are warmed before timing. Use
+`scripts/compare_matching_runs.py` to check final trajectory/MANO arrays,
+selected factors, keyframes, scales and loop receipts against an 8/4 reference.
+
+### Additional runtime validation
+
+On the same 150-timestamp EgoPro scene below, each single option and the combined
+configuration preserve all 59 trajectory/raw/refined MANO arrays, local-factor
+hashes, keyframe decisions and loop receipts exactly. ATE remains 1.794180 cm;
+the 74 queries still check 183 candidates and accept 30 pairs. All 62 tests pass
+on A800 with no skips. The rebuilt startup snapshot retains all 3391 parameter
+and buffer fingerprints. Real-image Tracking and loop-window comparisons also
+confirm exact geometry/descriptor outputs when reusing image tokens across
+different batch sizes.
+
+A final serial A800 pair warms Tracking and all three loop-window shapes before
+measurement. Times sum the same disjoint compute stages and exclude input reads,
+output writes, initialization/capture, final MANO refinement/export and unmeasured
+bookkeeping. Loop inference is included in loop proposal and must not be added
+again. These are single full-scene measurements, not multi-scene speed estimates.
+
+| Stage | 8/4 baseline (s) | Three options enabled (s) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Loop network inference | 16.920 | 11.568 | 31.6% |
+| Complete loop proposal | 48.669 | 38.250 | 21.4% |
+| Core compute stage sum | 161.888 | 148.758 | 8.1% |
+
+The encoder cache skips all 62 loop encoder batches, while the joint decoder
+still runs on every query batch. It stores 300 images in 585.35 MiB, with zero
+evictions under the 1024 MiB budget. Tracking's 12 partially new batches retain
+their original full-batch encoder execution.
+
+The default reconstruction config enables all three options. Detailed receipts,
+the fully warmed pair and separately labelled initial single-option measurements
+are in [loop_runtime_acceleration_results.json](loop_runtime_acceleration_results.json).
+
+## Earlier retrieval/PnP acceleration
+
 The reconstruction pipeline uses the accelerated `LeftDatabase` and
 `verify_pair` directly. No extra configuration flag is required. This change
 integrates the supplied `loop_acceleration.patch` on top of the packed startup

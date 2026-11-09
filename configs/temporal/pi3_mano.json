@@ -1,0 +1,31 @@
+{
+  "stereo_repo": "${STEREOHAND_ASSETS}/Fast-FoundationStereo",
+  "stereo_checkpoint": "${STEREOHAND_ASSETS}/fast/model_best_bp2_serialize.pth",
+  "frontend_checkpoint": "${STEREOHAND_ASSETS}/infinihand/mano500k_base.pt",
+  "storage_config": "${STEREOHAND_STORAGE_CONFIG}",
+  "stereo_iters": 8,
+  "fusion_width": 256,
+  "pi3_repo": "${STEREOHAND_ASSETS}/Pi3",
+  "pi3_checkpoint": "${STEREOHAND_ASSETS}/pi3/model.safetensors",
+  "backbone_variant": "Pi3",
+  "window_span_multiplier": [
+    1,
+    1
+  ],
+  "io_threads": 4,
+  "temporal_initial_model": "${STEREOHAND_ASSETS}/stereohand/mano_initial.pt",
+  "temporal_initial_checkpoint": "${STEREOHAND_ASSETS}/stereohand/mano_180000.pt",
+  "temporal_loss": {
+    "enabled": true,
+    "warmup_steps": 1000,
+    "max_gap_seconds": 0.5,
+    "wilor_root": "${STEREOHAND_ASSETS}/WiLoR",
+    "mano_model_path": "${STEREOHAND_ASSETS}/WiLoR/mano_data",
+    "warp_downsample": 4,
+    "weights_file": "${STEREOHAND_ROOT}/configs/temporal/weights.json"
+  },
+  "random_num_views": [
+    8,
+    16
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "matching_build": "lazy",
+  "matching_backend": "mast3r_fp16",
   "keyframe_coverage_backend": "torch",
   "model": {
     "inference_cache": null,
@@ -8,7 +9,12 @@
       "skip_reverse_geometry": true,
       "reuse_tap_alignment": true,
       "cuda_rope": true,
-      "ffs_cuda_graph": true
+      "ffs_cuda_graph": true,
+      "stereo_forward_iters": 8,
+      "stereo_reverse_iters": 4,
+      "loop_geometry_only": true,
+      "loop_gpu_conversion": true,
+      "pi3_encoder_cache_mib": 1024
     },
     "hand": {
       "wilor_root": "${STEREOHAND_ASSETS}/WiLoR",
@@ -37,28 +43,35 @@
       "stereo_iters": 8,
       "fusion_width": 256
     },
-    "mask_initial": "${STEREOHAND_ASSETS}/stereohand/mask_initial.pt",
-    "mask_checkpoint": "${STEREOHAND_ASSETS}/stereohand/mask_300000.pt",
-    "mano_initial": "${STEREOHAND_ASSETS}/stereohand/mano_initial.pt",
-    "mano_checkpoint": "${STEREOHAND_ASSETS}/stereohand/mano_180000.pt",
+    "mask_initial": "${STEREOHAND_ASSETS}/stereohand/temporal/mask_initial.pt",
+    "mask_checkpoint": "${STEREOHAND_ASSETS}/stereohand/temporal/mask_30000.pt",
+    "mano_initial": "${STEREOHAND_ASSETS}/stereohand/temporal/mano_initial.pt",
+    "mano_checkpoint": "${STEREOHAND_ASSETS}/stereohand/temporal/mano_85000.pt",
     "matching_checkpoint": "${STEREOHAND_ASSETS}/matching/pi32.pt",
-    "mask_step": 300000,
-    "mano_step": 180000,
+    "mask_step": 30000,
+    "mano_step": 85000,
     "dinov2_repo": "${STEREOHAND_ASSETS}/dinov2"
   },
   "n_his": 3,
   "n_new": 13,
   "ba_backend": "cuda",
   "local_ba_backend": "cuda",
-  "global_ba_policy": "keyframe",
+  "global_ba_policy": "window",
+  "keyframe_topology": "core_aux",
+  "keyframe_persistence": "all",
+  "keyframe_denominator": "valid_static",
   "gpu_factor_cache_gib": 8,
   "audit_factor_hashes": false,
   "keyframe_threshold": 0.333,
-  "loop": true,
+  "loop": false,
   "salad_checkpoint": "${STEREOHAND_ASSETS}/dino_salad.ckpt",
   "sequence": {
     "adapter": "local",
     "manifest": "/path/to/sequence.json"
   },
-  "hand_refinement": true
+  "hand_refinement": true,
+  "matching_radius": 3,
+  "matching_dilation": 1,
+  "hand_refinement_backend": "auto",
+  "hand_refinement_frame_batch": 128
 }

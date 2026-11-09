@@ -31,10 +31,10 @@ def hand_assets(cfg):
     return hand.get('mano_model_path',str(Path(hand['wilor_root'])/'mano_data')),hand['wilor_root']
 
 
-def refine_in_place(root,poses,modelpath,wilor_root,basis):
+def refine_in_place(root,poses,modelpath,wilor_root,basis,*,backend='auto',frame_batch=128):
     """Preserve raw exports, write the selected beta+SG5 result as the default output."""
     root=Path(root);a=dict(np.load(root/'hands_camera.npz'));p=prediction_dict(a)
-    q,report=refine_hands(p,a['timestamps'],modelpath,wilor_root=wilor_root,mano_left_basis=basis)
+    q,report=refine_hands(p,a['timestamps'],modelpath,wilor_root=wilor_root,mano_left_basis=basis,backend=backend,frame_batch=frame_batch)
     temporary=root/'refined_export';export(a,q,poses,temporary)
     for name in ('hands_camera','hands_world'):
         (root/(name+'.npz')).rename(root/(name+'_raw.npz'))
@@ -51,7 +51,8 @@ def run(config_path,prediction_root,output,ablation=False):
     if not raw_path.exists():raw_path=root/'hands_camera.npz'
     a=dict(np.load(raw_path));p=prediction_dict(a);poses=np.load(root/'trajectory.npz')['camera_to_world']
     if not np.array_equal(a['source_frame_ids'],sequence.source_ids):raise ValueError('Prediction/input frame IDs differ')
-    modelpath,wilor_root=hand_assets(cfg);kw=dict(wilor_root=wilor_root,mano_left_basis=sequence.basis)
+    modelpath,wilor_root=hand_assets(cfg);kw=dict(wilor_root=wilor_root,mano_left_basis=sequence.basis,
+        backend=cfg.get('hand_refinement_backend','auto'),frame_batch=cfg.get('hand_refinement_frame_batch',128))
     reports={};started=time.monotonic();export(a,p,poses,out/'raw')
     cases=[('beta',True,False),('sg5',False,True),('beta_sg5',True,True)] if ablation else [('beta_sg5',True,True)]
     for name,fix,smooth in cases:

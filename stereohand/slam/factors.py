@@ -1,12 +1,15 @@
 import torch
-from .fast_matching import prepare,search
+from .fast_matching import prepare
+from .factor_search import search, DEFAULT_BACKEND, validate_backend
 from .dense_matching import background_masks,pixel_grid
 from .dense_rig import Factor
 from .motion import stereo_gate
 from .settings import BITS,BASE as SPEC,base_keep,gate_key
 
 @torch.no_grad()
-def build_factors(old,pred,C,right_support,canonical,keep_on_device=True):
+def build_factors(old,pred,C,right_support,canonical,keep_on_device=True,use_hand_masks=True,
+                  matching_backend=DEFAULT_BACKEND):
+    validate_backend(matching_backend)
     ids=old['frame_indices'];n=len(ids);h,w=pred['image_hw']
     Q=pred['desc_conf'].reshape(n,2,h,w).float()
     assert torch.isfinite(C).all() and torch.isfinite(Q).all()
@@ -17,8 +20,8 @@ def build_factors(old,pred,C,right_support,canonical,keep_on_device=True):
     points=pred['points_gt_k']*metric;valid=pred['points_gt_k_valid'];desc=pred['desc'];norm=prepare(desc)
     for j,idx in enumerate(ids):
         if idx not in canonical:canonical[idx]=(points[j].clone(),valid[j].clone())
-    dilated_bg=background_masks(pred)
-    hand=pred['mask']['pred_hand_masks'][0].amax(1)>.5
+    dilated_bg=background_masks(pred) if use_hand_masks else torch.ones((n,2,h,w),device=C.device,dtype=torch.bool)
+    hand=(pred['mask']['pred_hand_masks'][0].amax(1)>.5 if use_hand_masks else torch.zeros((n,h,w),device=C.device,dtype=torch.bool))
     right_hand=torch.zeros_like(hand)
     right_conf=torch.zeros_like(pred['stereo_conf'])
     for j in range(n):
@@ -44,8 +47,8 @@ def build_factors(old,pred,C,right_support,canonical,keep_on_device=True):
         p=target@K[t].T;initial=p[:,:2]/p[:,2:].clamp_min(1e-5)
         ok=(target[:,2]>.01)&torch.isfinite(initial).all(-1)&(initial[:,0]>=-12)&(initial[:,0]<w+12)&(initial[:,1]>=-12)&(initial[:,1]<h+12)
         source_ids,xyz,src,initial,target=source_ids[ok],xyz[ok],src[ok],initial[ok],target[ok]
-        xy,score,_=search(desc[i,es],norm[j,et],src,initial,12)
-        back,backscore,_=search(desc[j,et],norm[i,es],xy,src,12)
+        xy,score,_=search(desc[i,es],norm[j,et],src,initial,12,backend=matching_backend)
+        back,backscore,_=search(desc[j,et],norm[i,es],xy,src,12,backend=matching_backend)
         inside=(xy[:,0]>=0)&(xy[:,0]<w)&(xy[:,1]>=0)&(xy[:,1]<h)
         ti=xy[:,1].long().clamp(0,h-1)*w+xy[:,0].long().clamp(0,w-1)
         ok=inside&tv[ti]&torch.isfinite(tp[ti]).all(-1)&(tp[ti,2]>.01)&torch.isfinite(score)&torch.isfinite(backscore)

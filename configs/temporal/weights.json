@@ -1,0 +1,17 @@
+{
+  "weights": {
+    "mano": {
+      "beta": 0.3,
+      "wrist_velocity": 0.02,
+      "wrist_acceleration": 0.01,
+      "joint_velocity": 0.03,
+      "rotation": 0.01,
+      "excess_acceleration": 0.01
+    },
+    "mask": {
+      "mask_warp": 0.2
+    }
+  },
+  "source": "user specified 2026-11-05",
+  "normalization": "unchanged from validated temporal v1"
+}

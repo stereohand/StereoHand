@@ -1808,6 +1808,8 @@ def main() -> None:
                 fixed_mano_selection = output.get("mano_selected_valid")
                 if fixed_mano_selection is not None:
                     fixed_mano_selection = fixed_mano_selection.detach()
+            if hasattr(loss_fn, "temporal_step"):
+                loss_fn.temporal_step = step
             losses = loss_fn(output, selected_target)
             objective = losses["objective"]
             camera_hand_objective_graph = losses.get("_camera_hand_objective_graph")

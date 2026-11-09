@@ -168,6 +168,7 @@ class BatchIntegrationTests(unittest.TestCase):
         closure.frames = [{'frame_id': i, 'paths': {'image': str(i)}, 'intrinsics': np.eye(3).tolist()}
                           for i in range(11)]
         closure.prefix = '/images'
+        closure.matching_backend = 'triton'
         closure._pending = None
         closure.seconds = 0.
         closure.inference_calls = 0
@@ -182,7 +183,8 @@ class BatchIntegrationTests(unittest.TestCase):
             self.assertFalse(include_mano)
             calls.append(batch['ids'].tolist())
             return {'image_hw': (h, w), 'provenance': {'observed_decode_calls': 1}}
-        def build(stub, pred, confidence, support, fresh, keep_on_device=True):
+        def build(stub, pred, confidence, support, fresh, keep_on_device=True, matching_backend=None):
+            self.assertEqual(matching_backend, 'triton')
             self.assertFalse(keep_on_device)
             self.assertIsNot(fresh, closure.canonical)
             fresh[999] = 'temporary geometry'

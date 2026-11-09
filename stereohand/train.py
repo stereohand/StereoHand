@@ -40,6 +40,8 @@ def install(options):
   engine.fetch_hand_batch_with_retry=synchronized_fetch
  for name in ('PROBABILITY_MASK_ONLY_ROOTS','DETECTION_ONLY_ROOTS','MANO_ONLY_ROOTS'):
   value=getattr(engine,name);setattr(engine,name,tuple(value)+('stereo_fusion',))
+ from .temporal_training import install_temporal
+ install_temporal(engine, options)
  return engine
 
 def main():

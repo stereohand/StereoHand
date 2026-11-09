@@ -38,9 +38,13 @@ def load_training_sample(dataset, scene, ids):
     """Read only this task's objects, preserving image-camera labels and slots."""
     from .datasets.compact import annotations, geometry
     task = dataset.annotation_task
-    need_mano = task in {'mano', 'joint'}
+    import os, json
+    from pathlib import Path
+    option_path = os.environ.get('STEREOHAND_CONFIG')
+    temporal = json.loads(Path(option_path).read_text()).get('temporal_loss', {}).get('enabled', False) if option_path else False
+    need_mano = task in {'mano', 'joint'} or temporal
     need_masks = task in {'mask', 'joint'}
-    need_camera = task in {'camera', 'joint'}
+    need_camera = task in {'camera', 'joint'} or temporal
     values = defaultdict(list)
     target_hw = (int(dataset.cfg.get('lingbotmap_image_height', 378)),
                  int(dataset.cfg.get('lingbotmap_image_width', 518)))
@@ -61,7 +65,8 @@ def load_training_sample(dataset, scene, ids):
         values['timestamps_seconds'].append(timestamp)
         values['timestamps_valid'].append(time_valid)
         if need_camera:
-            camera_valid = bool(frame['camera_valid']) and dataset._camera_trajectory_enabled()
+            camera_available = (bool(dataset.HAS_CAMERA_TRAJECTORY) and bool(dataset.cfg.get('camera_trajectory_available', dataset.HAS_CAMERA_TRAJECTORY))) if temporal else dataset._camera_trajectory_enabled()
+            camera_valid = bool(frame['camera_valid']) and camera_available
             values['camera_trajectory_valid'].append(camera_valid)
             values['camera_poses'].append(np.asarray(frame['camera_to_world'], np.float32)
                                           if camera_valid else np.eye(4, dtype=np.float32))

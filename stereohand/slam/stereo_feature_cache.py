@@ -58,6 +58,7 @@ class StereoFeatureCache:
 
     @torch.no_grad()
     def __call__(self, stereo, left, right, kl, kr, transform, support):
+        self.last_keys = None
         if not self.limit:
             return stereo_features(stereo, left, right, kl, kr, transform, support)
         if stereo.training:
@@ -79,6 +80,7 @@ class StereoFeatureCache:
         inputs = [x.detach().contiguous().cpu() if x is not None else None
                   for x in (left, right, kl, kr, transform, support)]
         keys = [_digest([x[i] if x is not None else None for x in inputs]) for i in range(len(left))]
+        self.last_keys = keys
         rows = []
         missing = []
         for i, key in enumerate(keys):

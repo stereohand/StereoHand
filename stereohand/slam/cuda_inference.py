@@ -198,8 +198,19 @@ class InferenceAcceleration:
                     # EdgeNeXt's shape-only encoding allocates a CPU zero mask.
                     # Weights are frozen, so keep its exact warmed CUDA output.
                     self.replace(module,'forward',ShapeEncoding(module))
-            self.graphs['ffs'] = StereoGraphRun(model.stereo)
-            self.replace(model.stereo, '_run', self.graphs['ffs'])
+            if 'stereo_forward_iters' in options or 'stereo_reverse_iters' in options:
+                from functools import partial
+                from .ffs_iterations import IterationGraphRun, stereo_forward, validate_iterations
+                forward = options.get('stereo_forward_iters', model.stereo.iters)
+                reverse = options.get('stereo_reverse_iters', model.stereo.iters)
+                validate_iterations(forward, reverse)
+                self.graphs['ffs'] = IterationGraphRun(model.stereo)
+                self.replace(model.stereo, '_run', self.graphs['ffs'])
+                self.replace(model.stereo, 'forward', partial(stereo_forward, model.stereo,
+                             forward_iters=forward, reverse_iters=reverse))
+            else:
+                self.graphs['ffs'] = StereoGraphRun(model.stereo)
+                self.replace(model.stereo, '_run', self.graphs['ffs'])
 
     def replace(self, obj, name, value):
         self.restores.append((obj, name, name in obj.__dict__, getattr(obj, name)))
