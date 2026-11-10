@@ -119,6 +119,12 @@ class SharedHeads:
     def configure_tracking_acceleration(self, options):
         """Runtime-only settings; changing these starts with an empty cache."""
         from .stereo_feature_cache import StereoFeatureCache
+        from .hand_encoder_precision import HandEncoderPrecision
+        precision = options.get('hand_encoder_precision', 'fp32')
+        if precision not in ('fp32', 'bf16'):
+            raise ValueError('hand_encoder_precision must be fp32 or bf16')
+        if hasattr(self, 'hand_encoder_precision'):
+            self.hand_encoder_precision.close()
         if hasattr(self, 'cuda_acceleration'):
             self.cuda_acceleration.close()
             del self.cuda_acceleration
@@ -130,10 +136,12 @@ class SharedHeads:
         if any(options.get(k, False) for k in ('cuda_rope', 'ffs_cuda_graph')):
             from .cuda_inference import InferenceAcceleration
             self.cuda_acceleration = InferenceAcceleration(self, options)
+        self.hand_encoder_precision = HandEncoderPrecision(self.mano.hand_feature_provider, precision)
 
     def tracking_acceleration_stats(self):
         return dict(options=self.tracking_acceleration, stereo=self.stereo_feature_cache.stats(),
                     encoder=self.pi3.image_encoder_cache.stats(),
+                    hand_encoder=self.hand_encoder_precision.stats(),
                     cuda=self.cuda_acceleration.stats() if hasattr(self, 'cuda_acceleration') else {})
 
     @torch.no_grad()

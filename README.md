@@ -46,6 +46,14 @@ Core retrieval uses an **additional Pi3 geometry decode**, followed by two-eye P
 
 The runtime uses stereo and image-encoder caches, shared feature alignment, CUDA RoPE, FFS CUDA Graph replay, lazy factor construction and fused rig BA. Matching uses an adapted MASt3R-SLAM CUDA search with FP16 coordinate selection and FP32 scoring. `matching_radius` / `matching_dilation` are scoped to each reconstruction. See [tracking acceleration](docs/TRACKING_ACCELERATION.md), [BA](docs/CUDA_ACCELERATION.md) and [matching](docs/MAST3R_MATCHING.md).
 
+### BF16 hand-image encoder
+
+Set `model.tracking_acceleration.hand_encoder_precision` to `"bf16"` in your reconstruction config to accelerate the WiLoR hand-image encoder. Omit the option or set `"fp32"` to use the original precision.
+
+The encoder returns FP32 features to hand fusion and MANO regression. Mask prediction, camera geometry, BA, checkpoint weights, and the existing Pi3/FFS precision settings are unchanged. The option applies to both strict checkpoint loading and inference-cache loading; effective precision and encoder call counts are recorded in runtime statistics.
+
+On an A800, fixed N=8/16 stereo windows from EgoPro, EgoStandard and GenHumanEgo ran **1.21–1.23× faster** with this option. With MANO 105k / Mask 40k snapshots, the largest increase in camera-space MPJPE across these six windows was **0.0144 mm**, with identical hand validity and masks. These are warm network-forward measurements (three repeats), excluding loading, BA and export; continuous-sequence validation is separate. The checkpoint paths in the example configs remain unchanged.
+
 ### Hand refinement
 
 The default offline refinement fixes one robust beta vector per hand, applies SG5 to wrist translation and SO(3) pose, and re-decodes MANO. `hand_refinement_backend: "auto"` uses CUDA when available; `"cpu"` selects the reference implementation. `hand_refinement: false` exports raw predictions. Camera poses are unchanged by hand refinement.
