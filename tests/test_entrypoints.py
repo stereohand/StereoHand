@@ -28,15 +28,19 @@ class EntrypointTests(unittest.TestCase):
                 "--assets", str(Path(tmp) / "assets"),
                 "--data", str(Path(tmp) / "data"),
                 "--storage-config", str(Path(tmp) / "storage.conf"),
-                "--output", str(run), "--global-batch-size", "16",
+                "--output", str(run),
                 "--batch-size-per-gpu", "2",
             ]
             module.main(args)
             for stage in ("mano", "mask"):
                 cfg = yaml.safe_load((run / f"{stage}.yaml").read_text())
                 opt = json.loads((run / f"{stage}.json").read_text())
-                self.assertEqual((cfg["batch_size"], cfg["global_batch_size"]), (2, 16))
+                self.assertEqual((cfg["batch_size"], cfg["global_batch_size"]), (2, 32))
                 self.assertEqual(cfg["train_steps"], 300000)
+                self.assertEqual((cfg["image_height"], cfg["image_width"], cfg["wilor_crop_size"]), (378, 518, 256))
+                self.assertEqual(cfg["bbox_rescale_range"], [1.5, 1.5])
+                self.assertEqual((cfg["lr"], cfg["min_lr"], cfg["weight_decay"], cfg["grad_clip_norm"]),
+                                 (1e-5, 5e-7, 0.01, 1))
                 self.assertEqual(cfg["train_mano_modules_only"], stage == "mano")
                 self.assertEqual(cfg.get("train_detection_modules_only", False), stage == "mask")
                 self.assertEqual(opt["random_num_views"], [8, 16])
@@ -45,6 +49,17 @@ class EntrypointTests(unittest.TestCase):
                 module.main(args)
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 module.main(args[:-1] + ["3"])
+
+    def test_reconstruction_configs_use_paper_window_and_crop(self):
+        for config in ("reconstruct.json", "reconstruct.non_temporal.json"):
+            value = json.loads((ROOT / "configs" / config).read_text())
+            hand = value["model"]["hand"]
+            # This config field includes the reference; the paper counts it separately.
+            self.assertEqual((value["n_his"] - 1, value["n_new"]), (2, 13))
+            self.assertEqual(value["n_his"] + value["n_new"], 16)
+            self.assertEqual((hand["image_height"], hand["image_width"], hand["wilor_crop_size"]),
+                             (378, 518, 256))
+            self.assertEqual(hand["bbox_rescale_range"], [1.5, 1.5])
 
     def test_training_preflight_rejects_missing_checkpoint_and_empty_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:

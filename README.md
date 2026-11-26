@@ -4,7 +4,7 @@ StereoHand reconstructs metric camera motion and world-space hand motion from ca
 
 ![StereoHand pipeline](assets/pipeline.png)
 
-**2026-11-09 · v0.2:** integrates core/auxiliary VSLAM, temporal Mask/MANO fine-tuning and CUDA beta+SG5 hand refinement. The default matching radius/dilation is **3/1**, with **3 historical + 13 new stereo timestamps** per full tracking window. The pipeline has no GS mapper.
+**2026-11-09 · v0.2:** integrates core/auxiliary VSLAM, temporal Mask/MANO fine-tuning and CUDA beta+SG5 hand refinement. The default matching radius/dilation is **3/1**. A full tracking window uses **1 reference + 2 retrieved historical + 13 new stereo pairs**. The pipeline has no GS mapper.
 
 | Workflow | Entry point | Guide |
 |---|---|---|
@@ -17,7 +17,7 @@ StereoHand reconstructs metric camera motion and world-space hand motion from ca
 Use Python 3.10+ on Linux with an NVIDIA GPU and a CUDA toolkit compatible with PyTorch. Install PyTorch and torchvision, then:
 
 ```bash
-git clone https://github.com/cskrren/StereoHand.git
+git clone https://github.com/stereohand/StereoHand.git
 cd StereoHand
 pip install numpy==1.26.4
 pip install --no-build-isolation chumpy==0.70

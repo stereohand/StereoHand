@@ -27,6 +27,9 @@
         1.5
       ],
       "hand_feature_provider": "wilor",
+      "image_height": 378,
+      "image_width": 518,
+      "wilor_crop_size": 256,
       "hand_feature_chunk_size": 4,
       "freeze_hand_feature_provider": false,
       "freeze_wilor_backbone": false,

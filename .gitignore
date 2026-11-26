@@ -17,5 +17,8 @@ runs/
 *.mp4
 .env
 *.local.json
+tmp/
+smoke/
+smoke_results/
 build_deps/
 reports/

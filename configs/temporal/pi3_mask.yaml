@@ -22,7 +22,7 @@ freeze_backbone: true
 freeze_hand_feature_provider: false
 freeze_wilor_backbone: false
 get_batch_retry_attempts: 8
-global_batch_size: 16
+global_batch_size: 32
 go_loss_weight: 0.0
 grad_clip_norm: 1
 hand_bbox_giou_loss_weight: 0.0
@@ -33,6 +33,10 @@ hand_feature_provider: wilor
 hand_mask_bce_loss_weight: 1.0
 hand_mask_dice_loss_weight: 1.0
 hand_probability_loss_weight: 0.0
+image_height: 378
+image_width: 518
+wilor_crop_size: 256
+bbox_rescale_range: [1.5, 1.5]
 hp_loss_weight: 0.0
 joints2d_direct_weight: 0.0
 joints_loss_weight: 0.0

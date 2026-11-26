@@ -93,7 +93,8 @@ each of EgoPro, EgoPro-body, EgoStandard, EgoStandard-body and GenHumanEgo:
 Exact coefficients and normalization are in `configs/temporal/weights.json`.
 The templates resolve local asset, manifest and storage paths before launching.
 Temporal losses warm up over 1000 steps; the optimizer learning-rate warmup is
-100 steps. The supplied global batch size is 16.
+100 steps. The templates default to global batch 32 as described in the paper;
+use an explicit batch size of 16 to reproduce the earlier v0.2 launch setup.
 
 ```bash
 python scripts/prepare_temporal_configs.py \
@@ -101,10 +102,10 @@ python scripts/prepare_temporal_configs.py \
   --data /path/to/manifests \
   --storage-config /path/to/rclone.conf \
   --output outputs/temporal_train \
-  --global-batch-size 16 --batch-size-per-gpu 2
+  --global-batch-size 32 --batch-size-per-gpu 2
 
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
-torchrun --standalone --nproc_per_node=8 -m stereohand.train \
+torchrun --standalone --nproc_per_node=16 -m stereohand.train \
   --config outputs/temporal_train/mano.yaml \
   --stereo-config outputs/temporal_train/mano.json
 ```
@@ -114,9 +115,8 @@ contains `egopro.json`, `egopro_body.json`, `egostandard.json`,
 `egostandard_body.json` and `genhumanego.json`. The resolver writes a fresh
 configuration directory and references the storage configuration by path.
 Use a matching number of ranks: global batch equals batch per GPU times the total
-number of GPUs. For example, use batch 1 per GPU with 16 ranks to keep the original
-global batch of 16. The eight-rank launch above uses batch 2 per GPU and may need
-more GPU memory per rank.
+number of GPUs. The example above assumes all 16 ranks are on the same node.
+Batch 2 per GPU can require more memory than the historical batch 1 per GPU.
 
 The v0.2 inference comparison uses MANO 85k and Mask 30k fine-tune snapshots.
 Their 150-frame measurements are listed in [RELEASE_V02.md](RELEASE_V02.md).

@@ -12,7 +12,7 @@ def main(argv=None):
     p.add_argument('--data',type=Path,required=True,help='Directory containing the five dataset manifests')
     p.add_argument('--storage-config',type=Path,required=True,help='Local object-storage configuration; never copied')
     p.add_argument('--output',type=Path,required=True,help='New configuration and run root')
-    p.add_argument('--global-batch-size',type=int,default=16)
+    p.add_argument('--global-batch-size',type=int,default=32)
     p.add_argument('--batch-size-per-gpu', type=int, default=1)
     a=p.parse_args(argv)
     if a.global_batch_size<1:p.error('--global-batch-size must be positive')

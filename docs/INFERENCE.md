@@ -62,7 +62,10 @@ hand joints, or camera trajectories.
   included the later evaluation cohort. Do not treat this protocol as an
   independent test of that snapshot.
 
-The default reconstruction preserves the v0.2 3+13 tracking window and beta+SG5
+The paper counts two retrieved keyframes separately from the reference:
+`1 reference + 2 historical + 13 new`. The code's `n_his: 3` includes
+the current reference, so the default still processes at most 16 stereo pairs.
+The default reconstruction uses beta+SG5
 postprocessing. It writes left-camera and world-space MANO, calibrated
 camera-to-world poses, and the effective run protocol. The first left camera
 anchors the world frame. See the [README output list](../README.md#outputs)

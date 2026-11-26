@@ -10,7 +10,7 @@ and `temporal_warp.py` implement temporal supervision.
 |---|---|---|
 | Mask | Calibrated stereo, left-eye hand masks; BCE/Dice and optional detached temporal mask warping | `stereohand.train`, Mask config pair |
 | MANO | Calibrated stereo, left-camera hand annotations; MANO and 2D/3D geometry losses, with optional temporal losses | `stereohand.train`, MANO config pair |
-| Pi3 dense matching | Independent matching stage; use a compatible `pi32` checkpoint for this inference pipeline | Matching trainer is not included in this checkout |
+| Pi3 dense matching | Independent matching stage, 200k steps with global batch 64; inference loads the compatible `pi32` checkpoint | Matching trainer is not included in this checkout |
 
 ## Temporal fine-tuning
 
@@ -27,7 +27,7 @@ python scripts/prepare_temporal_configs.py \
   --assets /path/to/assets \
   --data /path/to/manifests \
   --storage-config /path/to/rclone.conf \
-  --global-batch-size 16 --batch-size-per-gpu 1 \
+  --global-batch-size 32 --batch-size-per-gpu 2 \
   --output outputs/train_temporal
 
 stage=mask  # or mano
@@ -46,10 +46,14 @@ scheduler's torchrun rendezvous arguments. Set global batch to batch per GPU
 times total rank count. Config preparation records paths only; it never copies
 storage credentials. Keep local configs and checkpoints out of Git.
 
-These are the v0.2 temporal fine-tuning templates: 8–16 stereo pairs per sample,
-AdamW, peak LR 1e-5, weight decay 0.01, warmup 100, cosine decay to 5e-7,
-and gradient clipping 1.0. Their default global batch is 16; they are not the
-paper's original training recipe. See [Temporal training](TEMPORAL_TRAINING.md)
+The templates match the paper's documented budget and input settings: 300k
+steps per hand branch, global batch 32, 8–16 stereo pairs per sample, and
+378 × 518 per eye. AdamW uses peak LR 1e-5, weight decay 0.01, 100-step warmup,
+cosine decay to 5e-7, and gradient clipping 1.0. Hand boxes are expanded 1.5×,
+sampled at 256 × 256, and the appearance encoder uses the central
+256 × 192 region. These templates initialize from the recorded per-frame hand
+checkpoints and run temporal fine-tuning; they are not a from-scratch recipe
+or training receipts for the released weights. See [Temporal training](TEMPORAL_TRAINING.md)
 for exact loss weights and the initial model/delta pairs. Fine-tuning starts
 with a new optimizer; exact optimizer resume is not supported by this entry.
 
