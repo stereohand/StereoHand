@@ -17,7 +17,9 @@ cuda = ["ninja"]
 evaluation = ["matplotlib"]
 
 [project.scripts]
+stereohand-train = "stereohand.train:main"
 stereohand-reconstruct = "stereohand.cli:main"
+stereohand-unpack = "stereohand.weights:main"
 
 [tool.setuptools.packages.find]
 where = [".", "vendor"]

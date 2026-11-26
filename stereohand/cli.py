@@ -32,15 +32,35 @@ def make_sequence(spec):
     raise ValueError(f'Unknown sequence adapter {kind}')
 
 
-def main():
-    parser=argparse.ArgumentParser(description='StereoHand: synchronized stereo to MANO and SLAM v1')
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='StereoHand: reconstruct hands and camera motion from stereo video')
     parser.add_argument('--config',required=True,help='JSON model and sequence configuration')
-    parser.add_argument('--output',required=True,help='New output directory')
+    parser.add_argument('--sequence',help='Override the configured input with a local stereo sequence JSON')
+    parser.add_argument('--output',help='New output directory (required when running reconstruction)')
     parser.add_argument('--render',action='store_true',help='Render calibrated left/right overlays')
-    args=parser.parse_args()
+    parser.add_argument('--check-sequence',action='store_true',
+                        help='Check timestamps, calibration and the first stereo pair; do not load weights')
+    args=parser.parse_args(argv)
+    if not args.check_sequence and not args.output:
+        parser.error('--output is required unless --check-sequence is set')
     config=load_config(args.config)
+    sequence_spec={'adapter':'local','manifest':str(Path(args.sequence).expanduser().resolve())} \
+        if args.sequence else config['sequence']
+    seq=make_sequence(sequence_spec)
+    if args.check_sequence:
+        batch=seq.batch([0])
+        image_hw=list(batch['images'].shape[-2:])
+        model=config.get('model',{})
+        if not model.get('hand_config') or 'hand' in model:
+            hand=model.get('hand',{})
+            expected=[hand.get('image_height',378),hand.get('image_width',518)]
+            if image_hw != expected:
+                parser.error(f'first stereo pair is {image_hw}; expected {expected} (height, width)')
+        print(json.dumps(dict(status='sequence_metadata_and_first_pair_valid', frames=len(seq),
+                              image_hw=image_hw, adapter=sequence_spec.get('adapter','local'))))
+        return
     from .reconstruction import reconstruct
-    seq=make_sequence(config['sequence'])
+    config['sequence']=sequence_spec
     reconstruct(seq,config,args.output)
     if args.render:
         from .visualization import render

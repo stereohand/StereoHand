@@ -100,7 +100,8 @@ python scripts/prepare_temporal_configs.py \
   --assets /path/to/assets \
   --data /path/to/manifests \
   --storage-config /path/to/rclone.conf \
-  --output outputs/temporal_train
+  --output outputs/temporal_train \
+  --global-batch-size 16 --batch-size-per-gpu 2
 
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
 torchrun --standalone --nproc_per_node=8 -m stereohand.train \
@@ -112,6 +113,10 @@ Replace `mano` with `mask` for the separate mask fine-tune. The manifest directo
 contains `egopro.json`, `egopro_body.json`, `egostandard.json`,
 `egostandard_body.json` and `genhumanego.json`. The resolver writes a fresh
 configuration directory and references the storage configuration by path.
+Use a matching number of ranks: global batch equals batch per GPU times the total
+number of GPUs. For example, use batch 1 per GPU with 16 ranks to keep the original
+global batch of 16. The eight-rank launch above uses batch 2 per GPU and may need
+more GPU memory per rank.
 
 The v0.2 inference comparison uses MANO 85k and Mask 30k fine-tune snapshots.
 Their 150-frame measurements are listed in [RELEASE_V02.md](RELEASE_V02.md).

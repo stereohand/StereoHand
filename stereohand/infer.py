@@ -1,16 +1,25 @@
-"""Stereo-ready manifest inference; no GT boxes or joints are passed to the model."""
+"""Hand-only checkpoint debugging on prepared manifest batches (no SLAM).
+
+For full sequence reconstruction with local/global BA, use stereohand.cli.
+"""
 import argparse,json,os
 from dataclasses import fields
 from pathlib import Path
-import torch
-from .model import StereoHand
-from .data import StereoLoader
-from infinihand.models.lingbotmap_hand_v6 import LingBotMapHandConfig
-from infinihand.training import engine
-from infinihand.training.checkpoint_utils import load_checkpoint_payload,extract_model_state
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--config',required=True);p.add_argument('--stereo-config',required=True);p.add_argument('--checkpoint',required=True,help='Complete StereoHand model state, including trained fusion');p.add_argument('--output',required=True);p.add_argument('--batches',type=int,default=1);a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__)
+ p.add_argument('--config',required=True)
+ p.add_argument('--stereo-config',required=True)
+ p.add_argument('--checkpoint',required=True,help='Complete StereoHand model state, including trained fusion')
+ p.add_argument('--output',required=True)
+ p.add_argument('--batches',type=int,default=1)
+ a=p.parse_args()
+ import torch
+ from .model import StereoHand
+ from .data import StereoLoader
+ from infinihand.models.lingbotmap_hand_v6 import LingBotMapHandConfig
+ from infinihand.training import engine
+ from infinihand.training.checkpoint_utils import load_checkpoint_payload,extract_model_state
  options=json.loads(Path(a.stereo_config).read_text());os.environ['STEREOHAND_STORAGE_CONFIG']=options['storage_config'];cfg=engine.load_config(a.config)
  names={f.name for f in fields(LingBotMapHandConfig)}
  values={k:v for k,v in vars(cfg).items() if k in names};values['mano_model_path']=str(Path(cfg.wilor_root)/'mano_data')

@@ -6,6 +6,12 @@ StereoHand reconstructs metric camera motion and world-space hand motion from ca
 
 **2026-11-09 · v0.2:** integrates core/auxiliary VSLAM, temporal Mask/MANO fine-tuning and CUDA beta+SG5 hand refinement. The default matching radius/dilation is **3/1**, with **3 historical + 13 new stereo timestamps** per full tracking window. The pipeline has no GS mapper.
 
+| Workflow | Entry point | Guide |
+|---|---|---|
+| Full stereo inference | `stereohand-reconstruct` | [Inference and checkpoints](docs/INFERENCE.md) |
+| Mask / MANO training | `stereohand-train` or `torchrun -m stereohand.train` | [Training and data](docs/TRAINING.md) |
+| Joint checkpoint setup | `stereohand-unpack` | [Checkpoint selection](docs/INFERENCE.md#checkpoints) |
+
 ## Installation
 
 Use Python 3.10+ on Linux with an NVIDIA GPU and a CUDA toolkit compatible with PyTorch. Install PyTorch and torchvision, then:
@@ -22,12 +28,13 @@ The validated runtime uses Python 3.11, PyTorch 2.6.0, torchvision 0.21.0, NumPy
 
 ## Reconstruction
 
-Set the asset root and edit the sequence path in `configs/reconstruct.json`:
+Set the asset root and supply your calibrated stereo sequence JSON:
 
 ```bash
 export STEREOHAND_ASSETS=/path/to/assets
 stereohand-reconstruct \
   --config configs/reconstruct.json \
+  --sequence /path/to/sequence.json \
   --output outputs/my_sequence \
   --render
 ```
