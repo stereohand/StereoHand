@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from zipfile import is_zipfile
 
-from .cli import load_config
+from .infer import load_config
 
 
 BRANCHES = ("mask", "mano", "matching")

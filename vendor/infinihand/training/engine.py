@@ -600,10 +600,10 @@ def configure_camera_scale_head_only_scope(
     return trainable_names
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def load_config(path: str) -> TrainConfig:
@@ -915,8 +915,8 @@ def detector_diagnostics(output, target):
     return out
 
 
-def main() -> None:
-    args = parse_args()
+def main(argv=None) -> None:
+    args = parse_args(argv)
     cfg = load_config(args.config)
     validate_trainable_scope_config(cfg)
     stage2_geometry_enabled = cfg.compute_stage2_diagnostics or any(

@@ -73,7 +73,7 @@ class LocalSequence:
 class PreparedSequence:
     """Use StereoHand's synchronized dataset receipts, without loading hand labels."""
     def __init__(self,manifest,dataset,scene,storage_config,mano_left_basis):
-        from .data import StereoLoader
+        from .dataloader import StereoLoader
         os.environ['STEREOHAND_STORAGE_CONFIG']=str(storage_config)
         self.loader=StereoLoader(None,[str(manifest)]);self.dataset=dataset;self.name=scene
         self.prefix,self.metadata,_=self.loader._scene(dataset,scene)

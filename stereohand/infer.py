@@ -1,39 +1,70 @@
-"""Hand-only checkpoint debugging on prepared manifest batches (no SLAM).
-
-For full sequence reconstruction with local/global BA, use stereohand.cli.
-"""
-import argparse,json,os
-from dataclasses import fields
+"""StereoHand inference: calibrated stereo input, MANO, rig BA and export."""
+import argparse
+import json
+import os
 from pathlib import Path
 
-def main():
- p=argparse.ArgumentParser(description=__doc__)
- p.add_argument('--config',required=True)
- p.add_argument('--stereo-config',required=True)
- p.add_argument('--checkpoint',required=True,help='Complete StereoHand model state, including trained fusion')
- p.add_argument('--output',required=True)
- p.add_argument('--batches',type=int,default=1)
- a=p.parse_args()
- import torch
- from .model import StereoHand
- from .data import StereoLoader
- from infinihand.models.lingbotmap_hand_v6 import LingBotMapHandConfig
- from infinihand.training import engine
- from infinihand.training.checkpoint_utils import load_checkpoint_payload,extract_model_state
- options=json.loads(Path(a.stereo_config).read_text());os.environ['STEREOHAND_STORAGE_CONFIG']=options['storage_config'];cfg=engine.load_config(a.config)
- names={f.name for f in fields(LingBotMapHandConfig)}
- values={k:v for k,v in vars(cfg).items() if k in names};values['mano_model_path']=str(Path(cfg.wilor_root)/'mano_data')
- model=StereoHand(LingBotMapHandConfig(**values),options)
- state=extract_model_state(load_checkpoint_payload(a.checkpoint))
- if not any(k.startswith('stereo_fusion.') for k in state):raise ValueError('Checkpoint contains no trained stereo fusion')
- model.load_state_dict(state,strict=True);model.cuda().eval()
- loader=StereoLoader(engine.build_loader(cfg),cfg.dataset_jsons);out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
- with torch.no_grad():
-  for i,batch in enumerate(loader):
-   if i>=a.batches:break
-   batch=engine.move_tensors(batch,torch.device('cuda'))
-   prediction=model(batch['images'],right_images=batch['right_images'],right_intrinsics=batch['right_intrinsics'],T_right_from_left=batch['T_right_from_left'],right_support=batch['right_support'],intrinsics=batch['intrinsics'],heads='all',use_gt_boxes=False,mano_left_basis_b=batch.get('mano_left_basis_b'))
-   tensors={k:v.detach().cpu() for k,v in prediction.items() if torch.is_tensor(v) and (k.startswith('pred_') or k=='stereo_reliable_fraction')}
-   tensors['source_frame_ids']=batch['source_frame_ids'].cpu();tensors['seq_name']=batch['seq_name']
-   torch.save(tensors,out/f'batch_{i:05d}.pt')
+
+def load_config(path):
+    path=Path(path).resolve()
+    value=json.loads(os.path.expandvars(path.read_text()))
+    path_keys={'hand_config','backbone_config','runtime_deps','mask_initial','mask_checkpoint',
+               'mano_initial','mano_checkpoint','matching_checkpoint','inference_cache','dinov2_repo','salad_checkpoint',
+               'motion_cache','manifest','storage_config','pi3_repo','pi3_checkpoint','stereo_repo',
+               'stereo_checkpoint','lingbotmap_root','wilor_root','wilor_cfg','wilor_ckpt','mano_model_path'}
+    def resolve(obj):
+        if isinstance(obj,dict):
+            for key,v in obj.items():
+                if key in path_keys and isinstance(v,str) and v:
+                    q=Path(v).expanduser()
+                    obj[key]=str(q if q.is_absolute() else path.parent/q)
+                else:resolve(v)
+    resolve(value)
+    return value
+
+
+def make_sequence(spec):
+    from .sequence import LocalSequence,PreparedSequence
+    kind=spec.get('adapter','local')
+    if kind=='local':return LocalSequence(spec['manifest'])
+    if kind=='prepared':
+        return PreparedSequence(spec['manifest'],spec['dataset'],spec['scene'],spec['storage_config'],spec['mano_left_basis'])
+    raise ValueError(f'Unknown sequence adapter {kind}')
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description='StereoHand: reconstruct hands and camera motion from stereo video')
+    parser.add_argument('--config',required=True,help='JSON model and sequence configuration')
+    parser.add_argument('--sequence',help='Override the configured input with a local stereo sequence JSON')
+    parser.add_argument('--output',help='New output directory (required when running reconstruction)')
+    parser.add_argument('--render',action='store_true',help='Render calibrated left/right overlays')
+    parser.add_argument('--check-sequence',action='store_true',
+                        help='Check timestamps, calibration and the first stereo pair; do not load weights')
+    args=parser.parse_args(argv)
+    if not args.check_sequence and not args.output:
+        parser.error('--output is required unless --check-sequence is set')
+    config=load_config(args.config)
+    sequence_spec={'adapter':'local','manifest':str(Path(args.sequence).expanduser().resolve())} \
+        if args.sequence else config['sequence']
+    seq=make_sequence(sequence_spec)
+    if args.check_sequence:
+        batch=seq.batch([0])
+        image_hw=list(batch['images'].shape[-2:])
+        model=config.get('model',{})
+        if not model.get('hand_config') or 'hand' in model:
+            hand=model.get('hand',{})
+            expected=[hand.get('image_height',378),hand.get('image_width',518)]
+            if image_hw != expected:
+                parser.error(f'first stereo pair is {image_hw}; expected {expected} (height, width)')
+        print(json.dumps(dict(status='sequence_metadata_and_first_pair_valid', frames=len(seq),
+                              image_hw=image_hw, adapter=sequence_spec.get('adapter','local'))))
+        return
+    from .reconstruction import reconstruct
+    config['sequence']=sequence_spec
+    reconstruct(seq,config,args.output)
+    if args.render:
+        from .visualization import render
+        render(seq,args.output)
+
+
 if __name__=='__main__':main()

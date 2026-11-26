@@ -12,13 +12,12 @@ dependencies = ["numpy>=1.24,<2", "scipy", "torch>=2.4", "torchvision", "opencv-
 [project.optional-dependencies]
 cloud = ["boto3"]
 training = ["hydra-core", "accelerate"]
-test = ["pytest"]
 cuda = ["ninja"]
-evaluation = ["matplotlib"]
 
 [project.scripts]
 stereohand-train = "stereohand.train:main"
-stereohand-reconstruct = "stereohand.cli:main"
+stereohand-prepare-training = "stereohand.prepare_training:main"
+stereohand-reconstruct = "stereohand.infer:main"
 stereohand-unpack = "stereohand.weights:main"
 
 [tool.setuptools.packages.find]

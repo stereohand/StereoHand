@@ -1,4 +1,4 @@
-"""CUDA beta/SG5 refinement adapted from InfiniHand commit
+"""CUDA beta and Savitzky–Golay refinement adapted from InfiniHand commit
 37e0a7d2c30f5fdda16af11bce67759c3b4b8f62, infinihand/_postprocess_gpu.py.
 Only shape statistics, SO(3), segment smoothing and MANO decoding are included.
 StereoHand retains its explicit left-hand basis and final trajectory export.
@@ -6,7 +6,7 @@ StereoHand retains its explicit left-hand basis and final trajectory export.
 import time
 import numpy as np
 import torch
-from .postprocess import segments
+from .postprocess import DEFAULT_WINDOW_FRAMES, segments, validate_window_frames
 from .mano import load_mano
 
 def rotvec(R: torch.Tensor) -> torch.Tensor:
@@ -94,16 +94,17 @@ def fixed_betas(betas, valid):
     return fixed,reports
 
 
-def sg5_torch(xyz, rotations, valid, timestamps):
+def smooth_hands_torch(xyz, rotations, valid, timestamps, window_frames):
     """Batched FP64 polynomial fits and SO(3) smoothing on the input device."""
+    validate_window_frames(window_frames)
     xyz,rotations=xyz.double(),rotations.double()
     smoothx,smoothr=xyz.clone(),rotations.clone()
     t=torch.as_tensor(timestamps,device=xyz.device,dtype=torch.float64)
     for hand in range(2):
-        for window in (3,5):
+        for window in range(3, min(window_frames, len(valid)) + 1, 2):
             rows,windows=[],[]
             for start,end in segments(valid[:,hand],timestamps):
-                w=min(5,(end-start) if (end-start)%2 else (end-start)-1)
+                w=min(window_frames,(end-start) if (end-start)%2 else (end-start)-1)
                 if w!=window:continue
                 for i in range(start,end):
                     first=max(start,min(i-w//2,end-w))
@@ -120,12 +121,18 @@ def sg5_torch(xyz, rotations, valid, timestamps):
     return smoothx,smoothr
 
 
+def sg5_torch(xyz, rotations, valid, timestamps, window_frames=5):
+    return smooth_hands_torch(xyz, rotations, valid, timestamps, window_frames)
+
+
 @torch.inference_mode()
 @torch.autocast(device_type='cuda',enabled=False)
 def refine_hands_gpu(prediction,timestamps,mano_model_path,*,wilor_root,mano_left_basis,
-                     fix_shape=True,smooth=True,frame_batch=128,device='cuda'):
+                     fix_shape=True,smooth=True,frame_batch=128,device='cuda',
+                     window_frames=DEFAULT_WINDOW_FRAMES):
     """One upload/download boundary; FP64 geometry, preserved output dtypes."""
     if type(frame_batch) is not int or frame_batch<1:raise ValueError('frame_batch must be positive')
+    validate_window_frames(window_frames)
     device=torch.device(device)
     if device.type!='cuda' or not torch.cuda.is_available():raise ValueError('CUDA refinement requires a CUDA device')
     valid=np.asarray(prediction['valid'],bool);ts=np.asarray(timestamps,np.float64)
@@ -151,7 +158,7 @@ def refine_hands_gpu(prediction,timestamps,mano_model_path,*,wilor_root,mano_lef
                 old=model(global_orient=go,hand_pose=hp,betas=oldbeta,pose2rot=False)
                 j,v=old.joints-old.joints[:,:1]+wrist,old.vertices-old.joints[:,:1]+wrist
                 errors[h].append(torch.maximum((j-q['camera_joints'][ix,h]).abs().max(),(v-q['camera_vertices'][ix,h]).abs().max()))
-                # SG5 consumes only the unchanged wrist/rotations; its final decode
+                # Smoothing consumes only the unchanged wrist/rotations; its final decode
                 # directly uses fixed beta, so an intermediate mesh is unnecessary.
                 if not smooth:
                     out=model(global_orient=go,hand_pose=hp,betas=q['betas'][ix,h].double(),pose2rot=False)
@@ -160,8 +167,8 @@ def refine_hands_gpu(prediction,timestamps,mano_model_path,*,wilor_root,mano_lef
     mark('shape_and_decode_check')
     if smooth:
         rotations=torch.cat((q['camera_global_orient'][:,:,None],q['hand_pose']),2)
-        xyz,rotations=sg5_torch(q['camera_joints'][:,:,0],rotations,valid,ts)
-        mark('sg5')
+        xyz,rotations=smooth_hands_torch(q['camera_joints'][:,:,0],rotations,valid,ts,window_frames)
+        mark(f'sg{window_frames}')
         for h,model in enumerate(models):
             ids=torch.as_tensor(np.flatnonzero(valid[:,h]),device=device,dtype=torch.long)
             for first in range(0,len(ids),frame_batch):
@@ -185,10 +192,10 @@ def refine_hands_gpu(prediction,timestamps,mano_model_path,*,wilor_root,mano_lef
             info['original_decode_max_error_m']=max_errors[h]
     result={k:v.cpu().numpy() for k,v in q.items()}
     mark('download');torch.cuda.synchronize(device)
-    report=dict(enabled=True,backend='cuda_beta_sg5',frame_batch=frame_batch,
-                method='_'.join(name for name,on in [('beta',fix_shape),('sg5',smooth)] if on) or 'raw',
-                order=[name for name,on in [('whole-sequence per-hand fixed beta',fix_shape),('SG5 wrist and SO3 pose',smooth)] if on],
-                shape=shape_reports,smoothing_window_frames=5,polynomial_order=2,
+    report=dict(enabled=True,backend=f'cuda_beta_sg{window_frames}',frame_batch=frame_batch,
+                method='_'.join(name for name,on in [('beta',fix_shape),(f'sg{window_frames}',smooth)] if on) or 'raw',
+                order=[name for name,on in [('whole-sequence per-hand fixed beta',fix_shape),(f'SG{window_frames} wrist and SO3 pose',smooth)] if on],
+                shape=shape_reports,smoothing_window_frames=window_frames,polynomial_order=2,
                 gap_policy='missing detections or >1.5 median frame intervals',input_valid_hands=int(valid.sum()),
                 camera_trajectory_unchanged=True,joint_lsp=False,causal=False,gt_used=False,
                 max_decode_error_m=max(max_errors),seconds=time.perf_counter()-started,

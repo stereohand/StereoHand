@@ -1,4 +1,4 @@
-"""Wrap the original loader: preserve left sampling/labels, append exact right frames."""
+"""Stereo training loader: preserve left labels and attach synchronized right frames."""
 import json,hashlib
 from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
@@ -103,3 +103,31 @@ class StereoCollate:
   self.stereo=StereoLoader(None, manifests, io_threads)
  def __call__(self, samples):
   return self.stereo.attach(self.collate(samples))
+
+
+def build_stereo_loader(cfg, options, build_base_loader):
+    """Apply StereoHand sampling and collation to the shared dataset loader."""
+    from functools import partial
+    import torch.distributed as dist
+    from torch.utils.data import DataLoader
+    from .sampling import VariableLengthBatchSampler, seed_stereo_worker
+
+    base = build_base_loader(cfg)
+    sampler = base.batch_sampler
+    if options.get('random_num_views'):
+        low, high = map(int, options['random_num_views'])
+        if cfg.num_views != high:
+            raise ValueError('num_views must equal maximum random N')
+        base.dataset.fixed_num_images = -1
+        sampler = VariableLengthBatchSampler(sampler, low, high, cfg.seed)
+    for dataset in base.dataset.base_dataset.datasets:
+        dataset.view_sampler_cfg['window_span_multiplier'] = options.get('window_span_multiplier', [1, 4])
+    worker_options = {'multiprocessing_context': 'spawn', 'prefetch_factor': 2} if base.num_workers else {}
+    return DataLoader(
+        base.dataset, batch_sampler=sampler, num_workers=base.num_workers,
+        pin_memory=True, persistent_workers=base.num_workers > 0,
+        collate_fn=StereoCollate(base.collate_fn, cfg.dataset_jsons, options.get('io_threads', 4)),
+        worker_init_fn=partial(seed_stereo_worker, seed=cfg.seed,
+                               rank=dist.get_rank() if dist.is_initialized() else 0),
+        **worker_options,
+    )

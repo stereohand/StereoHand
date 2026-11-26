@@ -15,6 +15,8 @@ StereoHand reconstructs metric hand motion and camera trajectories from synchron
 - **Training:** fit the Mask and MANO branches separately on calibrated clips of 8–16 stereo pairs. A separately trained Pi3 matching checkpoint supplies dense correspondences.
 - **Inference:** predict hands and matches, track the stereo rig with local bundle adjustment, refine the keyframe graph globally, and export camera-space and world-space hands. A full window contains one reference, two retrieved historical, and thirteen new stereo pairs.
 
+The main modules are `dataloader.py` (stereo training data), `model.py` (stereo hand heads), `losses.py` (hand training objectives), `train.py` (training), and `infer.py` (full sequence inference). The command-line tools also run via `python -m stereohand.train` and `python -m stereohand.infer`.
+
 ## Environment setup
 
 Use Linux, Python 3.11, an NVIDIA GPU, and a CUDA-compatible PyTorch installation. The CUDA extensions require a compatible CUDA toolkit and C++ compiler. The validated environment used PyTorch 2.6.0, torchvision 0.21.0, Triton 3.2.0, and OpenCV 4.11.0.
@@ -27,16 +29,16 @@ conda activate stereohand
 # Install PyTorch 2.6.0 and torchvision 0.21.0 for your CUDA environment first.
 python -m pip install numpy==1.26.4
 python -m pip install --no-build-isolation chumpy==0.70
-python -m pip install -e '.[cuda,test]'
+python -m pip install -e '.[cuda]'
 ```
 
-See [Model assets](docs/ASSETS.md) for the required runtime sources and weights, including the separately licensed MANO models. For prepared object-storage datasets, also install `pip install -e '.[cloud]'`.
+Set `STEREOHAND_ASSETS` to your asset directory. Edit the paths in [reconstruct.json](configs/reconstruct.json) to point to the Pi3 and Fast FoundationStereo source trees and base weights, the WiLoR source, model config and weights, the licensed MANO assets under WiLoR's `mano_data/`, the LingBot-Map source, and DINOv2/SALAD retrieval assets. Use trusted checkpoints. For prepared object-storage datasets, also install `pip install -e '.[cloud]'`.
 
 ## Inference
 
 ### Checkpoints
 
-Choose a joint inference checkpoint from [Hugging Face](https://huggingface.co/cskrren/StereoHand). Use the exact filename listed there. The [checkpoint guide](docs/INFERENCE.md#checkpoints) describes the available weights and historical profiles.
+Choose a joint inference checkpoint from [Hugging Face](https://huggingface.co/cskrren/StereoHand). Use the exact filename listed there.
 
 ```bash
 export STEREOHAND_ASSETS=/path/to/assets
@@ -62,7 +64,7 @@ stereohand-reconstruct \
   --output outputs/my_sequence --render
 ```
 
-Use a fresh output directory. The default offline hand refinement applies robust per-hand shape alignment and SG5 smoothing without changing camera poses. For raw predictions, precision options, and advanced runtime settings, see the [inference guide](docs/INFERENCE.md), [tracking options](docs/TRACKING_ACCELERATION.md), and [hand refinement](docs/GPU_POSTPROCESS.md).
+Use a fresh output directory. By default, offline refinement aligns one robust beta vector per hand across the sequence and applies SG13 to wrist positions and joint rotations using recorded timestamps. Short valid segments use the largest available odd window. Camera poses are unchanged. Set `hand_refinement: false` for raw predictions, or set `hand_refinement_window_frames` to an odd number to override the window. Install FFmpeg for browser-friendly overlay video export.
 
 ### Outputs
 
@@ -83,7 +85,7 @@ Mask and MANO use separate training configs. The paper settings are 300k steps p
 ```bash
 python -m pip install -e '.[training,cloud]'
 
-python scripts/prepare_temporal_configs.py \
+stereohand-prepare-training \
   --assets /path/to/assets --data /path/to/manifests \
   --storage-config /path/to/rclone.conf \
   --global-batch-size 32 --batch-size-per-gpu 2 \
@@ -95,13 +97,9 @@ torchrun --standalone --nproc_per_node=16 -m stereohand.train \
   --stereo-config "outputs/train_temporal/${stage}.json"
 ```
 
-The example uses one node with 16 GPUs. See the [training guide](docs/TRAINING.md) for data, initialization and config checks, and [temporal training](docs/TEMPORAL_TRAINING.md) for the loss definitions.
+The example uses one node with 16 GPUs. The manifest directory contains `egopro.json`, `egopro_body.json`, `egostandard.json`, `egostandard_body.json`, and `genhumanego.json` with paired frames, calibration, and hand annotations; this is not the local inference manifest format. Run `stereohand-train` with the same two config arguments and `--check-config` to validate local paths before launch. Temporal fine-tuning initializes each branch from its matching initial model and trained delta with a fresh optimizer.
 
 The training configs reference `vendor/infinihand/training` for the shared trainer and data components, and `frontend_checkpoint` for compatible hand-module initialization. StereoHand uses its own Pi3/FFS backbone, stereo fusion and SLAM. Full reconstruction loads the StereoHand branch checkpoints and does not require that InfiniHand initialization checkpoint.
-
-## Evaluation
-
-See [evaluation tools](docs/EVALUATION.md) for pose and hand outputs, [v0.2 validation](docs/RELEASE_V02.md) for the single-sequence checks, and the [project website](https://stereohand.github.io/) for qualitative comparisons.
 
 ## Acknowledgements
 

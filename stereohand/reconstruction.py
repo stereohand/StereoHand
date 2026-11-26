@@ -19,6 +19,7 @@ from .slam.pose_store import PoseStore,commit_or_fallback
 from .slam.history_graph import KeyframeGraph,select_history
 from .slam.loop import LoopClosure,optimize_with_loops
 from .slam.core_keyframes import CoreRetrieval,core_temporal_pairs
+from .refinement.postprocess import DEFAULT_WINDOW_FRAMES, validate_window_frames
 
 
 def reconstruct(sequence,config,output,model=None):
@@ -27,6 +28,10 @@ def reconstruct(sequence,config,output,model=None):
 
 
 def _reconstruct(sequence,config,output,model=None):
+    refinement_enabled = config.get('hand_refinement', True)
+    window_frames = config.get('hand_refinement_window_frames', DEFAULT_WINDOW_FRAMES)
+    if refinement_enabled:
+        validate_window_frames(window_frames)
     a=SimpleNamespace(n_his=config.get('n_his',3),n_new=config.get('n_new',13),
                       keyframe_threshold=config.get('keyframe_threshold',.333),
                       loop=config.get('loop',True))
@@ -59,7 +64,7 @@ def _reconstruct(sequence,config,output,model=None):
               'hand_mask_in_BA':False,'hand_valid':'geometry_crop_valid AND mask presence > .9',
               'world_frame':'first left camera; metric stereo calibration; no GT alignment',
               'mano_export':'first inference per timestamp, recomposed with final globally optimized trajectory',
-              'hand_refinement':'whole-sequence beta + SG5' if config.get('hand_refinement',True) else 'off',
+              'hand_refinement':f'whole-sequence beta + SG{window_frames}' if refinement_enabled else 'off',
               'matching_backend':matching_backend,
               'matching_radius':config.get('matching_radius',12),
               'matching_dilation':config.get('matching_dilation',1),'config':config}
@@ -267,11 +272,12 @@ def _reconstruct(sequence,config,output,model=None):
     faces=np.stack((model.mano.mano_right.faces,model.mano.mano_left.faces))
     hands.export(out,poses,sequence.source_ids,stamps,faces)
     refinement=None
-    if config.get('hand_refinement',True):
-        from .refinement.cli import refine_in_place
+    if refinement_enabled:
+        from .refinement.export import refine_in_place
         refinement=refine_in_place(out,poses,model.mano.cfg.mano_model_path,model.mano.cfg.wilor_root,sequence.basis,
                                   backend=config.get('hand_refinement_backend','auto'),
-                                  frame_batch=config.get('hand_refinement_frame_batch',128))
+                                  frame_batch=config.get('hand_refinement_frame_batch',128),
+                                  window_frames=window_frames)
     result=dict(frames=len(sequence),keyframes=len(keys),local_keyframes=len(all_local_keys),keyframe_persistence=persistence,N_his=a.n_his,N_new=a.n_new,loop=a.loop,
                 keyframe_topology=topology,core_retrieval=core_mode,
                 matching_build=matching_build,matching_backend=matching_backend,

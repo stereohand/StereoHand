@@ -1,17 +1,9 @@
 """Offline, per-sequence MANO shape stabilization; no GT or translation fitting.
 
-Example:
-    python -m infinihand.stabilize_shape --prediction /path/to/prediction.npz \
-        --mano-model-path /path/to/mano --output /path/to/stabilized.npz
-
 Requires one subject per hand slot. Uses the whole sequence, so this is not a
 causal streaming filter. Invalid detections remain invalid and unchanged.
 """
 from __future__ import annotations
-
-import argparse
-import json
-from pathlib import Path
 
 import numpy as np
 

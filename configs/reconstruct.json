@@ -73,6 +73,7 @@
     "manifest": "/path/to/sequence.json"
   },
   "hand_refinement": true,
+  "hand_refinement_window_frames": 13,
   "matching_radius": 3,
   "matching_dilation": 1,
   "hand_refinement_backend": "auto",
