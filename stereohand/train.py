@@ -64,8 +64,15 @@ def validate_training_files(cfg, options):
             raise FileNotFoundError(f"{key}: {value}")
     if options.get("temporal_initial_checkpoint") and not options.get("temporal_initial_model"):
         raise ValueError("temporal_initial_checkpoint requires its matching temporal_initial_model")
+    from .dataloader import TRAIN_DATASETS
+
+    if not cfg.dataset_jsons:
+        raise ValueError("Provide EgoPro or EgoStandard training manifests")
     for manifest in cfg.dataset_jsons:
-        if not json.loads(Path(manifest).read_text()).get("scenes"):
+        data = json.loads(Path(manifest).read_text())
+        if data.get("dataset_name") not in TRAIN_DATASETS:
+            raise ValueError(f"Expected EgoPro or EgoStandard training data: {manifest}")
+        if not data.get("scenes"):
             raise ValueError(f"No completed stereo scenes: {manifest}")
 
 

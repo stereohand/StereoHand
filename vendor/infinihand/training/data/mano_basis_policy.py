@@ -1,12 +1,7 @@
 """Approved left-MANO shape bases, shared by all dataset splits and I/O profiles."""
 
 POLICY_VERSION = "dataset_source_v1_20261015"
-DATASET_BASES = {
-    "arctic": "A", "dexycb": "A", "hoi4d": "A", "ho3d": "A",
-    "hot3d": "B", "h2o3d": "B", "egoverse": "B", "egodex": "B",
-    "genhumanego": "B", "egopro": "B", "egopro_body": "B",
-    "egostandard": "B", "egostandard_body": "B",
-}
+DATASET_BASES = {"egopro": "B", "egostandard": "B"}
 
 
 def basis_for(dataset_name):

@@ -2,12 +2,13 @@ import os
 import configparser
 from functools import lru_cache
 from pathlib import Path
-import boto3
-from botocore.config import Config
 
 
 @lru_cache(8)
 def client(remote):
+    import boto3
+    from botocore.config import Config
+
     cfg = configparser.RawConfigParser()
     cfg.read(os.environ["STEREOHAND_STORAGE_CONFIG"])
     v = cfg[remote]

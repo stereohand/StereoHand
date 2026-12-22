@@ -1,4 +1,4 @@
-"""Gen-HumanEgo: view2 supervision, view3 features, calibrated virtual cameras."""
+"""Gen-HumanEgo: calibrated camera2/camera3 pairs for inference."""
 
 from functools import lru_cache
 import hashlib

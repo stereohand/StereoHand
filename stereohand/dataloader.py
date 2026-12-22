@@ -1,4 +1,4 @@
-"""Stereo training loader: preserve left labels and attach synchronized right frames."""
+"""Attach synchronized right frames for stereo training and inference."""
 
 import json
 import hashlib
@@ -9,7 +9,8 @@ import cv2
 import torch
 from .storage import read
 
-ALLOWED = {"egopro", "egopro_body", "egostandard", "egostandard_body", "genhumanego"}
+TRAIN_DATASETS = frozenset({"egopro", "egostandard"})
+INFERENCE_DATASETS = TRAIN_DATASETS | {"genhumanego"}
 
 
 class StereoLoader:
@@ -17,15 +18,14 @@ class StereoLoader:
         self.io_threads = io_threads
         self._executor = None
         self.base = base
-        self.prefixes = {}
         self.scene_specs = {}
         self.cache = OrderedDict()
         for p in manifests:
             m = json.loads(open(p).read())
             ds = m["dataset_name"]
-            assert ds in ALLOWED
+            if ds not in INFERENCE_DATASETS:
+                raise ValueError(f"Unsupported stereo dataset: {ds}")
             for s in m["scenes"]:
-                self.prefixes[(ds, s["name"])] = s["prefix"]
                 self.scene_specs[(ds, s["name"])] = s
 
     def __getattr__(self, name):
@@ -42,7 +42,7 @@ class StereoLoader:
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
-        prefix = self.prefixes[key]
+        prefix = self.scene_specs[key]["prefix"]
         if ds == "genhumanego":
             from .genhumanego import load_pair
 

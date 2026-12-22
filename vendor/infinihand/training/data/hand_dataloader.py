@@ -17,11 +17,11 @@ from omegaconf import OmegaConf
 @dataclass
 class HandDataLoaderConfig:
     ego3r_training_root: str = str(Path(__file__).resolve().parents[1])
-    dataset_json: str = "config/datasets/hand/ego_data_processed_dexycb.json"
+    dataset_json: str = ""
     dataset_jsons: List[str] = field(default_factory=list)
-    dataset_sampling_version: str = "dexycb_only"
+    dataset_sampling_version: str = "ego_data_v2_sqrt_frames"
     sampling_weights: Dict[str, Dict[str, int]] = field(
-        default_factory=lambda: {"dexycb_only": {"dexycb": 10000}}
+        default_factory=lambda: {"ego_data_v2_sqrt_frames": {"egopro": 1, "egostandard": 1}}
     )
     sampling_split_weights: Dict[str, float] = field(default_factory=dict)
     dataset_len_train: int = 10000
@@ -72,17 +72,6 @@ def resolve_dataset_manifest(path: str, training_root: str) -> str:
 FILTERED_FRAME_SAMPLING_VERSION = (
     "eight_eligible_f36_sqrt_frames_special2_supervision125"
 )
-SPECIAL_DATASET_MULTIPLIERS = {
-    "arctic": 2.0,
-    "hot3d": 2.0,
-}
-SUPERVISED_DATASET_MULTIPLIERS = {
-    "arctic": 1.25,
-    "dexycb": 1.25,
-    "egodex": 1.25,
-    "egoverse": 1.25,
-    "hot3d": 1.25,
-}
 
 
 def _dataset_target(dataset_json_path: str) -> str:
@@ -96,8 +85,6 @@ def _dataset_target(dataset_json_path: str) -> str:
         raise ValueError("Expected 21 MANO joints")
     if payload.get("hand_keypoint_layout", "mano21").lower() not in ("mano21", "mano_21"):
         raise ValueError("Expected MANO21 joint ordering")
-    if payload.get("stereo_layout") == "genhumanego_view2_view3":
-        return "stereohand.genhumanego_dataset.GenHumanEgoDataset"
     return "infinihand.training.data.datasets.unified_hand_dataset.UnifiedHandDataset"
 
 
@@ -223,10 +210,6 @@ def compute_filtered_frame_sampling_weights(
 ) -> Tuple[Dict[str, float], Dict[str, Dict[str, Any]]]:
     """Compute dataset weights after removing scenes that are too short.
 
-    The Stage-2 sampling rule is sqrt(eligible frames), followed by the
-    configured special-dataset and Stage-2-supervision multipliers.  Using
-    manifest frame counts here keeps dataset-level allocation consistent with
-    the scene filter applied by ``DossHandDatasetBase``.
     """
     root = Path(manifest_root)
     minimum = int(minimum_scene_frames)
@@ -263,15 +246,7 @@ def compute_filtered_frame_sampling_weights(
                 f"Dataset {name!r} has no frames in scenes with at least "
                 f"{minimum} frames"
             )
-        special_multiplier = float(SPECIAL_DATASET_MULTIPLIERS.get(name, 1.0))
-        supervision_multiplier = float(
-            SUPERVISED_DATASET_MULTIPLIERS.get(name, 1.0)
-        )
-        weight = (
-            math.sqrt(float(eligible_frames))
-            * special_multiplier
-            * supervision_multiplier
-        )
+        weight = math.sqrt(float(eligible_frames))
         weights[name] = weight
         statistics[name] = {
             "total_scenes": len(frame_counts),
@@ -279,8 +254,6 @@ def compute_filtered_frame_sampling_weights(
             "filtered_short_scenes": len(frame_counts) - len(eligible_counts),
             "total_frames": sum(frame_counts),
             "eligible_frames": eligible_frames,
-            "special_multiplier": special_multiplier,
-            "supervision_multiplier": supervision_multiplier,
             "effective_weight": weight,
         }
     return weights, statistics

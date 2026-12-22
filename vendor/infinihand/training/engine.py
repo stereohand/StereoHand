@@ -45,14 +45,14 @@ from .gradient_sync import sync_finite_sample_gradients
 
 @dataclass
 class TrainConfig:
-    output_dir: str = "outputs/lingbotmap_hand_arctic"
+    output_dir: str = "outputs/stereohand"
     ego3r_training_root: str = "infinihand/training"
     wilor_root: str = "third_party/WiLoR"
-    dataset_json: str = "config/datasets/hand/ego_data_processed_dexycb.json"
+    dataset_json: str = ""
     dataset_jsons: list[str] = field(default_factory=list)
-    dataset_sampling_version: str = "dexycb_only"
+    dataset_sampling_version: str = "ego_data_v2_sqrt_frames"
     sampling_weights: Dict[str, Dict[str, int]] = field(
-        default_factory=lambda: {"dexycb_only": {"dexycb": 10000}}
+        default_factory=lambda: {"ego_data_v2_sqrt_frames": {"egopro": 1, "egostandard": 1}}
     )
     sampling_split_weights: Dict[str, float] = field(default_factory=dict)
     dataset_len_train: int = 10000
@@ -691,7 +691,7 @@ def move_tensors(value: Any, device: torch.device) -> Any:
 
 def batch_dataset_names(batch: Dict[str, Any], batch_size: int) -> list[str]:
     """Normalize the collated per-sample dataset labels used by DOSS."""
-    # Prefer split-level sampling_name (e.g. arctic_eval) so train and eval
+    # Prefer split-level sampling_name so train and eval
     # roots do not share one recent-loss window. Fall back to the historical
     # base dataset_name for compatibility with older/custom datasets.
     raw = batch.get("dataset_sampling_name", batch.get("dataset_name"))

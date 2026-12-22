@@ -11,7 +11,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--assets", type=Path, required=True)
     p.add_argument(
-        "--data", type=Path, required=True, help="Directory containing the five dataset manifests"
+        "--data", type=Path, required=True, help="Directory containing egopro.json and egostandard.json"
     )
     p.add_argument(
         "--storage-config",

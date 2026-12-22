@@ -133,24 +133,24 @@ class PreparedSequence:
         self.loader = StereoLoader(None, [str(manifest)])
         self.dataset = dataset
         self.name = scene
-        self.prefix, self.metadata, _ = self.loader._scene(dataset, scene)
+        if (dataset, scene) not in self.loader.scene_specs:
+            raise ValueError(f"Scene {scene!r} for {dataset!r} missing from {manifest}")
         if dataset == "genhumanego":
-            # GenHumanEgo's adapter exposes a different pairing object; use a
-            # local calibrated sequence manifest for reconstruction currently.
-            raise ValueError(
-                "Export GenHumanEgo pairs to the local sequence schema for reconstruction"
-            )
-        self.frames = self.metadata["frames"]
+            self.prefix = self.loader.scene_specs[(dataset, scene)]["prefix"]
+            self.metadata, _, pairing = self.loader._scene(dataset, scene)
+            self.left_indices = np.flatnonzero(pairing >= 0)
+        else:
+            self.prefix, self.metadata, _ = self.loader._scene(dataset, scene)
+            self.left_indices = np.arange(len(self.metadata["frames"]))
+        self.frames = [self.metadata["frames"][i] for i in self.left_indices]
+        if len(self.frames) < 2:
+            raise ValueError("At least two stereo pairs are required")
         self.basis = mano_left_basis
         self.timestamps = (
             np.array([f["source_paths"]["timestamp_ns"] for f in self.frames], np.int64)
             - int(self.frames[0]["source_paths"]["timestamp_ns"])
         ) / 1e9
-        if (
-            len(self.frames) < 2
-            or not np.isfinite(self.timestamps).all()
-            or not (np.diff(self.timestamps) > 0).all()
-        ):
+        if not np.isfinite(self.timestamps).all() or not (np.diff(self.timestamps) > 0).all():
             raise ValueError("Invalid sequence timestamps")
         self.source_ids = np.array([f["frame_id"] for f in self.frames], np.int64)
         self._cache = {}
@@ -178,11 +178,12 @@ class PreparedSequence:
                 "images": torch.from_numpy(im).permute(0, 3, 1, 2)[None],
                 "intrinsics": torch.tensor([[f["intrinsics"] for f in fs]], dtype=torch.float32),
                 "source_frame_ids": torch.tensor([self.source_ids[missing].tolist()]),
-                "ids": torch.tensor([missing]),
+                "ids": torch.from_numpy(self.left_indices[missing])[None],
                 "dataset_name": [self.dataset],
                 "seq_name": [self.name],
             }
             b = self.loader.attach(b)
+            b["ids"] = torch.tensor([missing])
             for j, i in enumerate(missing):
                 self._cache[i] = {k: v[:, j : j + 1] for k, v in b.items() if torch.is_tensor(v)}
         batch = {k: torch.cat([self._cache[i][k] for i in ids], 1) for k in self._cache[ids[0]]}

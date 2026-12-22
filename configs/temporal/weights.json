@@ -11,7 +11,5 @@
     "mask": {
       "mask_warp": 0.2
     }
-  },
-  "source": "user specified 2026-11-05",
-  "normalization": "unchanged from validated temporal v1"
+  }
 }

@@ -176,7 +176,7 @@ class DossDatasetBase(Dataset):
 
         self.dataset_name = configured_name
         # Keep the split-level sampling label (for example
-        # ``egodex_train`` vs ``egodex_eval``) alongside the base dataset
+        # ``egopro_train`` vs ``egopro_eval``) alongside the base dataset
         # name. The trainer uses this label to maintain independent recent
         # loss windows and outlier thresholds for every configured split.
         self.sampling_name = str(

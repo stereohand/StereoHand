@@ -50,7 +50,26 @@ stereohand-unpack /path/to/stereohand_v1.pt \
 
 This writes a reconstruction config and three complete branch files. The joint bundle does not replace the external runtime source trees, licensed MANO assets, or retrieval assets.
 
-### Inputs and calibration
+### Prepared datasets
+
+For EgoPro, EgoStandard, or GenHumanEgo, set the `sequence` block in the reconstruction config and omit `--sequence` on the command line. Use `egopro`, `egostandard`, or `genhumanego` as the dataset name.
+
+```json
+{
+  "sequence": {
+    "adapter": "prepared",
+    "dataset": "egopro",
+    "manifest": "/path/to/egopro.json",
+    "scene": "scene_name",
+    "storage_config": "/path/to/rclone.conf",
+    "mano_left_basis": "B"
+  }
+}
+```
+
+EgoPro and EgoStandard use the prepared stereo metadata. GenHumanEgo is inference-only. Its scene entries specify camera2 (`prefix`), camera3 (`right_prefix`), and the left `frame_count`. Inference keeps unique timestamp pairs within 2 ms and preserves their original frame IDs.
+
+### Local inputs and calibration
 
 Prepare a [stereo sequence manifest](configs/sequence.example.json) with image paths, synchronized timestamps, both cameras' intrinsics, and `T_right_from_left` in meters. Images must be `378 × 518` (height × width) per eye; apply the same image transform to intrinsics. The command reads paired images, not raw video, and does not use ground-truth hands or poses.
 
@@ -98,7 +117,7 @@ torchrun --standalone --nproc_per_node=16 -m stereohand.train \
   --stereo-config "outputs/train_temporal/${stage}.json"
 ```
 
-The example uses one node with 16 GPUs. The manifest directory contains `egopro.json`, `egopro_body.json`, `egostandard.json`, `egostandard_body.json`, and `genhumanego.json` with paired frames, calibration, and hand annotations; this is not the local inference manifest format. Run `stereohand-train` with the same two config arguments and `--check-config` to validate local paths before launch. Temporal fine-tuning initializes each branch from its matching initial model and trained delta with a fresh optimizer.
+The example uses one node with 16 GPUs. The training manifest directory contains only `egopro.json` and `egostandard.json` with paired frames, calibration, and hand annotations; this is not the local inference manifest format. Run `stereohand-train` with the same two config arguments and `--check-config` to validate local paths before launch. Temporal fine-tuning initializes each branch from its matching initial model and trained delta with a fresh optimizer.
 
 The training configs reference `vendor/infinihand/training` for the shared trainer and data components, and `frontend_checkpoint` for compatible hand-module initialization. StereoHand uses its own Pi3/FFS backbone, stereo fusion and SLAM. Full reconstruction loads the StereoHand branch checkpoints and does not require that InfiniHand initialization checkpoint.
 

@@ -8,10 +8,7 @@ compute_stage2_diagnostics: false
 data_cache_mode: none
 dataset_jsons:
 - ${STEREOHAND_DATA}/egopro.json
-- ${STEREOHAND_DATA}/egopro_body.json
 - ${STEREOHAND_DATA}/egostandard.json
-- ${STEREOHAND_DATA}/egostandard_body.json
-- ${STEREOHAND_DATA}/genhumanego.json
 dataset_len_train: 100
 dataset_retry_attempts: 8
 dataset_sampling_version: ego_data_v2_sqrt_frames
@@ -72,10 +69,7 @@ sampling_split_weights: {}
 sampling_weights:
   ego_data_v2_sqrt_frames:
     egopro: 1
-    egopro_body: 1
     egostandard: 1
-    egostandard_body: 1
-    genhumanego: 1
 save_final_checkpoint: true
 stage1_loss_weight: 1.0
 step_memory_enabled: false
