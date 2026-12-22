@@ -7,20 +7,13 @@
 
 Kerui Ren, Linning Xu, Tenghui Wang, Weipeng Zhong, Kaiwen Song, Mulin Yu<sup>†</sup>, Tao Lu<sup>†</sup>, Bo Dai
 
-## Pipeline
-
-StereoHand reconstructs metric hand motion and camera trajectories from synchronized stereo video. The hand branches fuse Pi3 and Fast FoundationStereo features for hand localization and MANO reconstruction. Pi3 dense matching constrains stereo-temporal bundle adjustment, and the refined trajectory places the predicted hands in a shared world frame.
+StereoHand reconstructs 3D hand motion and camera trajectories in metric world coordinates from synchronized stereo video. It fuses Pi3 and Fast FoundationStereo features to locate and reconstruct both hands. Dense Pi3 correspondences guide stereo SLAM, placing the hands in a shared world frame.
 
 ![StereoHand Figure 2. The full pipeline, stereo SLAM, and stereo hand reconstruction.](assets/pipeline.png)
 
-- **Training:** fit the Mask and MANO branches separately on calibrated clips of 8–16 stereo pairs. A separately trained Pi3 matching checkpoint supplies dense correspondences.
-- **Inference:** predict hands and matches, track the stereo rig with local bundle adjustment, refine the keyframe graph globally, and export camera-space and world-space hands. A full window contains one reference, two retrieved historical, and thirteen new stereo pairs.
-
-The main modules are `dataloader.py` (stereo training data), `model.py` (stereo hand heads), `losses.py` (hand training objectives), `train.py` (training), and `infer.py` (full sequence inference). The command-line tools also run via `python -m stereohand.train` and `python -m stereohand.infer`.
-
 ## Environment setup
 
-Use Linux, Python 3.11, an NVIDIA GPU, and a CUDA-compatible PyTorch installation. The CUDA extensions require a compatible CUDA toolkit and C++ compiler. The validated environment used PyTorch 2.6.0, torchvision 0.21.0, Triton 3.2.0, and OpenCV 4.11.0.
+Use Linux with an NVIDIA GPU, a CUDA toolkit, and a compatible C++ compiler. We tested StereoHand with Python 3.11, PyTorch 2.6.0, torchvision 0.21.0, Triton 3.2.0, and OpenCV 4.11.0.
 
 ```bash
 git clone https://github.com/stereohand/StereoHand.git
@@ -31,28 +24,28 @@ conda activate stereohand
 python -m pip install numpy==1.26.4
 python -m pip install --no-build-isolation chumpy==0.70
 python -m pip install -e '.[cuda]'
-```
-
-Set `STEREOHAND_ASSETS` to your asset directory. Edit the paths in [reconstruct.json](configs/reconstruct.json) to point to the Pi3 and Fast FoundationStereo source trees and base weights, the WiLoR source, model config and weights, the licensed MANO assets under WiLoR's `mano_data/`, the LingBot-Map source, and DINOv2/SALAD retrieval assets. Use trusted checkpoints. For prepared object-storage datasets, also install `pip install -e '.[cloud]'`.
-
-## Inference
-
-### Checkpoints
-
-Download [stereohand_v1.pt](https://huggingface.co/cskrren/StereoHand/resolve/main/stereohand_v1.pt) and unpack the three branches.
-
-```bash
 export STEREOHAND_ASSETS=/path/to/assets
-stereohand-unpack /path/to/stereohand_v1.pt \
-  --config configs/reconstruct.json \
-  --output outputs/unpacked_weights
 ```
 
-This writes a reconstruction config and three complete branch files. The joint bundle does not replace the external runtime source trees, licensed MANO assets, or retrieval assets.
+Check the paths in [reconstruct.json](configs/reconstruct.json) against your asset directory. You will need the Pi3 and Fast FoundationStereo source trees and weights, WiLoR with its config and weights, licensed MANO files under `WiLoR/mano_data/`, LingBot-Map source code, and DINOv2/SALAD retrieval assets.
+
+## Data preprocessing
+
+### Local stereo video
+
+Extract synchronized left and right frames at **378 × 518** pixels per eye (height × width). Adjust each camera’s intrinsics for any resizing or cropping. Follow [sequence.example.json](configs/sequence.example.json) to save the image paths, timestamps, intrinsics, and left-to-right transform `T_right_from_left` with translation in meters.
 
 ### Prepared datasets
 
-For EgoPro, EgoStandard, or GenHumanEgo, set the `sequence` block in the reconstruction config and omit `--sequence` on the command line. Use `egopro`, `egostandard`, or `genhumanego` as the dataset name.
+| Dataset | Manifest | Training | Inference |
+| --- | --- | :---: | :---: |
+| EgoPro | `egopro.json` | ✓ | ✓ |
+| EgoStandard | `egostandard.json` | ✓ | ✓ |
+| GenHumanEgo | `genhumanego.json` | — | ✓ |
+
+For training, place `egopro.json` and `egostandard.json` in one manifest directory. Each scene needs paired frames, calibration, and hand annotations.
+
+For inference, set the `sequence` field in [reconstruct.json](configs/reconstruct.json) before unpacking the checkpoint. Match the dataset name and scene to your manifest. For object storage, install `python -m pip install -e '.[cloud]'`.
 
 ```json
 {
@@ -67,11 +60,19 @@ For EgoPro, EgoStandard, or GenHumanEgo, set the `sequence` block in the reconst
 }
 ```
 
-EgoPro and EgoStandard use the prepared stereo metadata. GenHumanEgo is inference-only. Its scene entries specify camera2 (`prefix`), camera3 (`right_prefix`), and the left `frame_count`. Inference keeps unique timestamp pairs within 2 ms and preserves their original frame IDs.
+GenHumanEgo uses camera2 as the left view (`prefix`) and camera3 as the right view (`right_prefix`). Set `frame_count` to the number of left frames. The loader keeps unique pairs within 2 ms and preserves the original frame IDs.
 
-### Local inputs and calibration
+## Inference
 
-Prepare a [stereo sequence manifest](configs/sequence.example.json) with image paths, synchronized timestamps, both cameras' intrinsics, and `T_right_from_left` in meters. Images must be `378 × 518` (height × width) per eye; apply the same image transform to intrinsics. The command reads paired images, not raw video, and does not use ground-truth hands or poses.
+Download [stereohand_v1.pt](https://huggingface.co/cskrren/StereoHand/resolve/main/stereohand_v1.pt) and unpack the Mask, MANO, and matching weights.
+
+```bash
+stereohand-unpack /path/to/stereohand_v1.pt \
+  --config configs/reconstruct.json \
+  --output outputs/unpacked_weights
+```
+
+For a local sequence, validate the first stereo pair and run reconstruction. For a prepared dataset, omit `--sequence` in both commands to use the scene configured above.
 
 ```bash
 stereohand-reconstruct \
@@ -84,9 +85,11 @@ stereohand-reconstruct \
   --output outputs/my_sequence --render
 ```
 
-Use a fresh output directory. By default, offline refinement aligns one robust beta vector per hand across the sequence and applies SG13 to wrist positions and joint rotations using recorded timestamps. Short valid segments use the largest available odd window. Camera poses are unchanged. Set `hand_refinement: false` for raw predictions, or set `hand_refinement_window_frames` to an odd number to override the window. Install FFmpeg for browser-friendly overlay video export.
+Choose a new output directory for each run. Install FFmpeg to export the overlay video with `--render`.
 
 ### Outputs
+
+The first left camera defines the world frame. StereoHand uses the optimized camera trajectory to transform the hands into world coordinates.
 
 | File | Contents |
 |---|---|
@@ -96,30 +99,41 @@ Use a fresh output directory. By default, offline refinement aligns one robust b
 | `protocol.json`, `SUCCESS.json` | Effective configuration and completion statistics |
 | `preview/index.html`, `preview/overlay.mp4` | Calibrated overlays with `--render` |
 
-The first left camera anchors the world frame. Final BA poses are used for the exported world-space hands.
+By default, StereoHand estimates one MANO shape per hand across the sequence and applies a 13-frame Savitzky–Golay filter to wrist positions and joint rotations. Set `hand_refinement` to `false` for raw predictions.
 
 ## Training
 
-Mask and MANO use separate training configs. The paper settings are 300k steps per hand branch, global batch 32, and 8–16 synchronized stereo pairs. Matching is trained separately (200k steps, global batch 64); the matching trainer is not included in this repository.
+Train the Mask and MANO branches on clips of 8–16 stereo pairs. Each branch uses 300k steps and a global batch size of 32. The released checkpoint includes the Pi3 matching weights trained for 200k steps with a global batch size of 64.
+
+### Prepare the training configs
+
+Check the initialization paths in the [Mask](configs/temporal/pi3_mask.json) and [MANO](configs/temporal/pi3_mano.json) templates. Temporal fine-tuning requires the frontend checkpoint, initial model, and trained delta for the selected branch.
 
 ```bash
 python -m pip install -e '.[training,cloud]'
 
 stereohand-prepare-training \
-  --assets /path/to/assets --data /path/to/manifests \
+  --assets "$STEREOHAND_ASSETS" --data /path/to/manifests \
   --storage-config /path/to/rclone.conf \
   --global-batch-size 32 --batch-size-per-gpu 2 \
   --output outputs/train_temporal
+```
 
-stage=mask  # or mano
+### Launch training
+
+This example uses 16 GPUs on one node with two clips per GPU. Set `stage` to `mask` or `mano`.
+
+```bash
+stage=mask
+stereohand-train \
+  --config "outputs/train_temporal/${stage}.yaml" \
+  --stereo-config "outputs/train_temporal/${stage}.json" \
+  --check-config
+
 torchrun --standalone --nproc_per_node=16 -m stereohand.train \
   --config "outputs/train_temporal/${stage}.yaml" \
   --stereo-config "outputs/train_temporal/${stage}.json"
 ```
-
-The example uses one node with 16 GPUs. The training manifest directory contains only `egopro.json` and `egostandard.json` with paired frames, calibration, and hand annotations; this is not the local inference manifest format. Run `stereohand-train` with the same two config arguments and `--check-config` to validate local paths before launch. Temporal fine-tuning initializes each branch from its matching initial model and trained delta with a fresh optimizer.
-
-The training configs reference `vendor/infinihand/training` for the shared trainer and data components, and `frontend_checkpoint` for compatible hand-module initialization. StereoHand uses its own Pi3/FFS backbone, stereo fusion and SLAM. Full reconstruction loads the StereoHand branch checkpoints and does not require that InfiniHand initialization checkpoint.
 
 ## Acknowledgements
 
