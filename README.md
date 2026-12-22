@@ -1,5 +1,6 @@
 # StereoHand: Geometry-Aware Hand Motion Reconstruction from Egocentric Stereo Videos
 
+[![Paper](https://img.shields.io/badge/arXiv-2611.36203-B31B1B?logo=arxiv)](https://arxiv.org/abs/2611.36203)
 [![Project Website](https://img.shields.io/badge/StereoHand-Website-4CAF50?logo=googlechrome&logoColor=white)](https://stereohand.github.io/)
 [![Model](https://img.shields.io/badge/Hugging_Face-Model-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/cskrren/StereoHand)
 [![Demo](https://img.shields.io/badge/Video-Demo-547354)](https://stereohand.github.io/#demo)
@@ -10,7 +11,7 @@ Kerui Ren, Linning Xu, Tenghui Wang, Weipeng Zhong, Kaiwen Song, Mulin Yu<sup>â€
 
 StereoHand reconstructs metric hand motion and camera trajectories from synchronized stereo video. The hand branches fuse Pi3 and Fast FoundationStereo features for hand localization and MANO reconstruction. Pi3 dense matching constrains stereo-temporal bundle adjustment, and the refined trajectory places the predicted hands in a shared world frame.
 
-![StereoHand pipeline](assets/pipeline.png)
+![StereoHand Figure 2. The full pipeline, stereo SLAM, and stereo hand reconstruction.](assets/pipeline.png)
 
 - **Training:** fit the Mask and MANO branches separately on calibrated clips of 8â€“16 stereo pairs. A separately trained Pi3 matching checkpoint supplies dense correspondences.
 - **Inference:** predict hands and matches, track the stereo rig with local bundle adjustment, refine the keyframe graph globally, and export camera-space and world-space hands. A full window contains one reference, two retrieved historical, and thirteen new stereo pairs.
@@ -38,11 +39,11 @@ Set `STEREOHAND_ASSETS` to your asset directory. Edit the paths in [reconstruct.
 
 ### Checkpoints
 
-Choose a joint inference checkpoint from [Hugging Face](https://huggingface.co/cskrren/StereoHand). Use the exact filename listed there.
+Download [stereohand_v1.pt](https://huggingface.co/cskrren/StereoHand/resolve/main/stereohand_v1.pt) and unpack the three branches.
 
 ```bash
 export STEREOHAND_ASSETS=/path/to/assets
-stereohand-unpack /path/to/checkpoint.pt \
+stereohand-unpack /path/to/stereohand_v1.pt \
   --config configs/reconstruct.json \
   --output outputs/unpacked_weights
 ```
