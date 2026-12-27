@@ -101,6 +101,22 @@ The first left camera defines the world frame. StereoHand uses the optimized cam
 
 By default, StereoHand estimates one MANO shape per hand across the sequence and applies a 13-frame Savitzky–Golay filter to wrist positions and joint rotations. Set `hand_refinement` to `false` for raw predictions.
 
+## Evaluation
+
+The [150-scene split](evaluation/scenes.json) includes 50 EgoPro, 50 EgoStandard and 50 GenHumanEgo sequences. Use the unpacked v1 weights from **Inference** and the three [prepared manifests](evaluation/README.md). Run from the repository root.
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/NTUYWANG103/EgoHandBench.git ../EgoHandBench
+git -C ../EgoHandBench checkout 5a69d3aab2511771118eeadb55f4a8d295e5fd23 -- metrics utils
+
+args=(--config outputs/unpacked_weights/reconstruct.json
+      --manifests /path/to/manifests --output outputs/paper)
+python -m evaluation predict "${args[@]}"
+PYTHONPATH="../EgoHandBench:${PYTHONPATH}" python -m evaluation score "${args[@]}"
+```
+
+The default SLAM setting is `r3_d1_h4_n12` (radius 3, dilation 1, four historical and twelve new frames). Evaluation runs a second window schedule for hand reconstruction (3 + 13). The [evaluation guide](evaluation/README.md) details the split, alignment and metrics. Results are grouped by EgoSuite and GenHumanEgo in `outputs/paper/summary.json`.
+
 ## Training
 
 Train the Mask and MANO branches on clips of 8–16 stereo pairs. Each branch uses 300k steps and a global batch size of 32. The released checkpoint includes the Pi3 matching weights trained for 200k steps with a global batch size of 64.

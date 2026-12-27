@@ -1,0 +1,1 @@
+"""StereoHand paper evaluation."""

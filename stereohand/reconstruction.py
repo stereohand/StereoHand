@@ -24,18 +24,19 @@ from .refinement.postprocess import DEFAULT_WINDOW_FRAMES, validate_window_frame
 
 
 def reconstruct(sequence, config, output, model=None):
-    with matching_schedule(config.get("matching_radius", 12), config.get("matching_dilation", 1)):
+    with matching_schedule(config.get("matching_radius", 3), config.get("matching_dilation", 1)):
         return _reconstruct(sequence, config, output, model=model)
 
 
 def _reconstruct(sequence, config, output, model=None):
-    refinement_enabled = config.get("hand_refinement", True)
+    slam_only = config.get("slam_only", False)
+    refinement_enabled = not slam_only and config.get("hand_refinement", True)
     window_frames = config.get("hand_refinement_window_frames", DEFAULT_WINDOW_FRAMES)
     if refinement_enabled:
         validate_window_frames(window_frames)
     a = SimpleNamespace(
-        n_his=config.get("n_his", 3),
-        n_new=config.get("n_new", 13),
+        n_his=config.get("n_his", 4),
+        n_new=config.get("n_new", 12),
         keyframe_threshold=config.get("keyframe_threshold", 0.333),
         loop=config.get("loop", True),
     )
@@ -86,12 +87,15 @@ def _reconstruct(sequence, config, output, model=None):
         "hand_mask_in_BA": False,
         "hand_valid": "geometry_crop_valid AND mask presence > .9",
         "world_frame": "first left camera; metric stereo calibration; no GT alignment",
-        "mano_export": "first inference per timestamp, recomposed with final globally optimized trajectory",
+        "slam_only": slam_only,
+        "mano_export": None
+        if slam_only
+        else "first inference per timestamp, recomposed with final globally optimized trajectory",
         "hand_refinement": f"whole-sequence beta + SG{window_frames}"
         if refinement_enabled
         else "off",
         "matching_backend": matching_backend,
-        "matching_radius": config.get("matching_radius", 12),
+        "matching_radius": config.get("matching_radius", 3),
         "matching_dilation": config.get("matching_dilation", 1),
         "config": config,
     }
@@ -195,10 +199,11 @@ def _reconstruct(sequence, config, output, model=None):
         torch.cuda.synchronize()
         tic = time.monotonic()
         with torch.no_grad():
-            pred = model.infer(move(data))
+            pred = model.infer(move(data), include_mano=not slam_only)
         torch.cuda.synchronize()
         total_infer += time.monotonic() - tic
-        hands.add(ids, pred)
+        if not slam_only:
+            hands.add(ids, pred)
         h, w = pred["image_hw"]
         if frozen is not None and tuple(frozen.shape) != (len(sequence), 2, h * w):
             raise ValueError("Frozen motion cache must be [frames,2,H*W]")
@@ -535,8 +540,9 @@ def _reconstruct(sequence, config, output, model=None):
     (out / "eye_log_scales.json").write_text(
         json.dumps({str(k): v.tolist() for k, v in scales_saved.items()})
     )
-    faces = np.stack((model.mano.mano_right.faces, model.mano.mano_left.faces))
-    hands.export(out, poses, sequence.source_ids, stamps, faces)
+    if not slam_only:
+        faces = np.stack((model.mano.mano_right.faces, model.mano.mano_left.faces))
+        hands.export(out, poses, sequence.source_ids, stamps, faces)
     refinement = None
     if refinement_enabled:
         from .refinement.export import refine_in_place
@@ -563,7 +569,7 @@ def _reconstruct(sequence, config, output, model=None):
         core_retrieval=core_mode,
         matching_build=matching_build,
         matching_backend=matching_backend,
-        matching_radius=config.get("matching_radius", 12),
+        matching_radius=config.get("matching_radius", 3),
         matching_dilation=config.get("matching_dilation", 1),
         keyframe_coverage_backend=coverage_backend,
         matching_candidate_factors=sum(
@@ -586,6 +592,7 @@ def _reconstruct(sequence, config, output, model=None):
         BA_seconds=total_ba,
         seconds=time.monotonic() - start,
         peak_gpu_bytes=torch.cuda.max_memory_allocated(),
+        slam_only=slam_only,
         valid_hands=int(sum(v["valid"].sum() for v in hands.frames.values())),
         mask_step=c.get("mask_step"),
         mano_step=c.get("mano_step"),

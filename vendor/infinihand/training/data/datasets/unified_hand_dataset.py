@@ -428,13 +428,11 @@ class UnifiedHandDataset(DossDatasetBase):
                         'world_mano.joints',
                     )
                 ).astype(np.float32)
-                world_joint_valid = self._source_to_canonical(
-                    self._require_shape(
-                        world_joints_payload['joints_valid'],
-                        (2, 21),
-                        'world_joints_valid',
-                    )
-                ).astype(bool)
+                self._require_shape(
+                    world_joints_payload['joints_valid'],
+                    (2, 21),
+                    'world_joints_valid',
+                )
                 # Camera-space hand supervision does not depend on camera-pose availability.
 
             if self.camera_pose_only_annotations:

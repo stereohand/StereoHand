@@ -170,11 +170,6 @@ def prepare_wilor_virtual_crops(
             dtype=np.float32,
         ).copy()
 
-    output_center = np.asarray(
-        [0.5 * float(target_w - 1), 0.5 * float(target_h - 1)],
-        dtype=np.float32,
-    )
-
     for frame_index in range(frame_count):
         frame_images = []
         frame_intrinsics = []
@@ -202,9 +197,6 @@ def prepare_wilor_virtual_crops(
                     dtype=np.float32,
                 )
 
-            center = 0.5 * (box[:2] + box[2:])
-            box_width = max(float(box[2] - box[0]), image_w * 1.0e-4)
-            box_height = max(float(box[3] - box[1]), image_h * 1.0e-4)
             import torch
             from infinihand.models.lingbotmap_hand_v6 import (
                 expand_to_square_boxes, virtual_crop_camera_from_boxes,

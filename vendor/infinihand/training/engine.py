@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 import random
-import sys
 import time
 from contextlib import nullcontext
 from collections import deque
@@ -37,7 +36,7 @@ from infinihand.training.data.hand_dataloader import (
     fetch_hand_batch_with_retry,
 )
 from ..models.lingbotmap_hand_v6 import LingBotMapHand, LingBotMapHandConfig
-from .losses import LingBotMapHandLoss, axis_angle_to_matrix
+from .losses import LingBotMapHandLoss
 from .rank_step_trace import RankStepTracer, extract_batch_identity
 from .sample_filter import RollingLossThreshold, slice_batch_tree, filtered_sample_backward
 from .gradient_sync import sync_finite_sample_gradients
@@ -1733,7 +1732,6 @@ def main(argv=None) -> None:
             memory_before_forward_reserved = 0
         pre_step_ms = (time.perf_counter() - pre_step_t0) * 1000.0
         train_t0 = time.perf_counter()
-        forward_t0 = train_t0
 
         def report_oom(oom_stage: str, **timing: float) -> None:
             raw_model = model.module if hasattr(model, "module") else model

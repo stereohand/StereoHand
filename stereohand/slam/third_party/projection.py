@@ -11,9 +11,6 @@ def compute_idx_i2j_batched(pts_w, c2ws, K, H, W):
         K:     (3, 3) 相机内参
         H, W:  int 图像分辨率
     """
-    N = c2ws.shape[0] 
-    M = pts_w.shape[1] # 注意这里从 dim 1 获取 M
-    device = pts_w.device
 
     # 1. 批量坐标系转换: World -> Cameras
     w2cs = torch.inverse(c2ws)

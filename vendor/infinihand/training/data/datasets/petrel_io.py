@@ -81,7 +81,6 @@ class PetrelIO:
 
 
 def _default_rclone_conf_path(conf_path=None):
-    repo_root = Path(__file__).resolve().parents[3]
     candidates = [
         conf_path,
         os.environ.get('RCLONE_CONFIG'),

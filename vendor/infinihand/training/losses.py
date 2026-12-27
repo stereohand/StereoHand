@@ -118,22 +118,6 @@ def _masked_mean(value: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
     return safe_value.sum() / expanded.sum().clamp_min(1).to(value.dtype)
 
 
-def _masked_mean_per_sample(
-    value: torch.Tensor,
-    valid: torch.Tensor,
-) -> torch.Tensor:
-    """Mean over all non-batch axes, retaining one value per sample."""
-    valid = valid.to(device=value.device, dtype=torch.bool)
-    while valid.ndim < value.ndim:
-        valid = valid.unsqueeze(-1)
-    expanded = valid.expand_as(value)
-    safe_value = torch.where(expanded, value, torch.zeros_like(value))
-    reduce_dims = tuple(range(1, value.ndim))
-    numerator = safe_value.sum(dim=reduce_dims)
-    denominator = expanded.sum(dim=reduce_dims).clamp_min(1).to(value.dtype)
-    return numerator / denominator
-
-
 def _geodesic_per_element(
     pred_rotation: torch.Tensor,
     gt_rotation: torch.Tensor,
@@ -969,7 +953,6 @@ class LingBotMapHandLoss(nn.Module):
         # older callers that only provide the probability tensor.
         if self.weights.hand_probability == 0 and "pred_hand_probability" not in output:
             l_vis = probability.new_zeros(())
-            l_vis_per_sample = probability.new_zeros(probability.shape[0])
         else:
             probability_logits = output.get("pred_hand_probability_logits")
             if probability_logits is not None:
@@ -993,7 +976,6 @@ class LingBotMapHandLoss(nn.Module):
                 )
             l_vis_per = l_vis_per.clamp(max=5.0)
             l_vis = l_vis_per.mean()
-            l_vis_per_sample = _masked_mean_per_sample(l_vis_per, valid)
         if self.bbox_loss_enabled:
             if "pred_hand_boxes" not in output:
                 raise KeyError(
@@ -1022,12 +1004,6 @@ class LingBotMapHandLoss(nn.Module):
             if self.weights.hand_mask_bce != 0.0 or self.weights.hand_mask_dice != 0.0:
                 raise KeyError("hand mask loss requires target['hand_masks']")
             mask_bce = mask_dice = probability.new_zeros(())
-            mask_bce_per_sample = probability.new_zeros(
-                probability.shape[0]
-            )
-            mask_dice_per_sample = probability.new_zeros(
-                probability.shape[0]
-            )
         else:
             gt_masks = target["hand_masks"].to(
                 device=device,
@@ -1048,10 +1024,6 @@ class LingBotMapHandLoss(nn.Module):
                 reduction="none",
             ).mean(dim=(-1, -2))
             mask_bce = _masked_mean(mask_bce_per_slot, mask_valid)
-            mask_bce_per_sample = _masked_mean_per_sample(
-                mask_bce_per_slot,
-                mask_valid,
-            )
             mask_probability = torch.sigmoid(mask_logits)
             intersection = (mask_probability * gt_masks).sum(dim=(-1, -2))
             denominator = (
@@ -1062,15 +1034,6 @@ class LingBotMapHandLoss(nn.Module):
                 denominator + 1.0
             )
             mask_dice = _masked_mean(mask_dice_per_slot, mask_valid)
-            mask_dice_per_sample = _masked_mean_per_sample(
-                mask_dice_per_slot,
-                mask_valid,
-            )
-        detection_objective_per_sample = (
-            self.weights.hand_probability * l_vis_per_sample
-            + self.weights.hand_mask_bce * mask_bce_per_sample
-            + self.weights.hand_mask_dice * mask_dice_per_sample
-        )
         objective = (
             _weight_loss(l_vis, self.weights.hand_probability)
             + _weight_loss(bbox_smooth_l1, self.weights.hand_bbox_smooth_l1)
@@ -1446,7 +1409,6 @@ class LingBotMapHandLoss(nn.Module):
         # Preserve the complete pre-existing objective as L_stage1.  Stage-2
         # geometry is optional so all historical configs remain bitwise on the
         # old route when their new lambda values are zero.
-        full_stage1_raw = objective
         configured_camera_hand_component = (
             go_weighted + hp_weighted + betas_weighted + trans_weighted
             + direct_2d_weighted + reprojection_2d_weighted + joints_weighted
